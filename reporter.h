@@ -12,7 +12,8 @@
  * cfg supplies command context and output options; summary supplies aggregate
  * metrics and status counts.
  */
-bool print_report(const Config& cfg, const BenchmarkSummary& summary);
+bool print_report(const Config& cfg, const BenchmarkSummary& summary,
+                  std::span<const RunResult> measured = {});
 
 /**
  * Prints the summary and, when requested, individual run records.

@@ -1,4 +1,5 @@
 #include "cli.h"
+#include "runner.h"
 #include "stats.h"
 
 #include <cassert>
@@ -41,6 +42,34 @@ void test_cli_parsing() {
         rejected = true;
     }
     assert(rejected);
+
+    const Config adaptive = parse({"benchrun", "--min-runs", "3", "--max-runs", "10",
+                                   "--target-time", "500", "--", "/bin/true"});
+    assert(adaptive.adaptive);
+    assert(adaptive.min_runs == 3);
+    assert(adaptive.max_runs == 10);
+    assert(adaptive.target_time_ms == 500);
+
+    const Config duration = parse({"benchrun", "--duration", "250", "--", "/bin/true"});
+    assert(duration.adaptive);
+    assert(duration.target_time_ms == 250);
+
+    rejected = false;
+    try {
+        validate_config(parse({"benchrun", "--runs", "5", "--min-runs", "2", "--", "/bin/true"}));
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
+
+    Config bad_range = parse({"benchrun", "--min-runs", "5", "--max-runs", "3", "--", "/bin/true"});
+    rejected = false;
+    try {
+        validate_config(bad_range);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
 }
 
 void test_statistics() {
@@ -64,9 +93,73 @@ void test_statistics() {
     assert(summary.peak_rss_bytes.mean == 20.0);
 }
 
+class FakeExecutor final : public CommandExecutor {
+public:
+    explicit FakeExecutor(std::vector<double> walls) : walls_(std::move(walls)) {}
+
+    RunExecution execute(std::size_t run_index, bool warmup) override {
+        return RunResult{
+            .run_index = run_index,
+            .warmup = warmup,
+            .wall_ms = walls_[run_index < walls_.size() ? run_index : walls_.size() - 1],
+            .outcome = RunOutcome::succeeded,
+        };
+    }
+
+private:
+    std::vector<double> walls_;
+};
+
+void test_adaptive_runs() {
+    Config cfg;
+    cfg.command = {"/bin/true"};
+    cfg.adaptive = true;
+    cfg.min_runs = 2;
+    cfg.max_runs = 5;
+    cfg.target_time_ms = 100;
+    FakeExecutor target_then_stop({30.0, 40.0, 35.0});
+    const BenchmarkExecution execution = run_benchmark(cfg, target_then_stop);
+    assert(!execution.error);
+    assert(execution.results.measured.size() == 3);
+    assert(execution.results.measured.back().run_index == 2);
+
+    Config max_cfg;
+    max_cfg.command = {"/bin/true"};
+    max_cfg.adaptive = true;
+    max_cfg.min_runs = 1;
+    max_cfg.max_runs = 3;
+    max_cfg.target_time_ms = 1000;
+    FakeExecutor max_stop({10.0, 10.0, 10.0});
+    const BenchmarkExecution max_execution = run_benchmark(max_cfg, max_stop);
+    assert(!max_execution.error);
+    assert(max_execution.results.measured.size() == 3);
+
+    Config min_cfg;
+    min_cfg.command = {"/bin/true"};
+    min_cfg.adaptive = true;
+    min_cfg.min_runs = 3;
+    min_cfg.max_runs = 0;
+    min_cfg.target_time_ms = 0;
+    FakeExecutor min_stop({1.0, 1.0, 1.0});
+    const BenchmarkExecution min_execution = run_benchmark(min_cfg, min_stop);
+    assert(!min_execution.error);
+    assert(min_execution.results.measured.size() == 3);
+
+    Config max_only_cfg;
+    max_only_cfg.command = {"/bin/true"};
+    max_only_cfg.adaptive = true;
+    max_only_cfg.max_runs = 4;
+    max_only_cfg.max_runs_explicit = true;
+    FakeExecutor max_only({1.0, 1.0, 1.0, 1.0});
+    const BenchmarkExecution max_only_execution = run_benchmark(max_only_cfg, max_only);
+    assert(!max_only_execution.error);
+    assert(max_only_execution.results.measured.size() == 4);
+}
+
 } // namespace
 
 int main() {
     test_cli_parsing();
     test_statistics();
+    test_adaptive_runs();
 }

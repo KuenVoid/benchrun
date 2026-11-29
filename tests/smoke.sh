@@ -22,6 +22,7 @@ grep -q "missing command" "$tmp_dir/missing"
 
 "$benchrun" -n 2 -- /bin/echo success >"$tmp_dir/arg-mode"
 grep -q "2/2 succeeded" "$tmp_dir/arg-mode"
+grep -q "Total time:" "$tmp_dir/arg-mode"
 
 "$benchrun" -r 2 -- /bin/echo success >"$tmp_dir/runs-short"
 grep -q "2/2 succeeded" "$tmp_dir/runs-short"
@@ -32,6 +33,19 @@ grep -q "2/2 succeeded" "$tmp_dir/runs-long"
 "$benchrun" --warmup 1 --runs 2 -- /bin/echo success >"$tmp_dir/warmup-runs-long"
 grep -q "2/2 succeeded" "$tmp_dir/warmup-runs-long"
 grep -q "(2 runs, 1 warmup)" "$tmp_dir/warmup-runs-long"
+
+"$benchrun" --min-runs 2 --max-runs 2 --target-time 1000 -- /bin/echo adaptive-min-max \
+    >"$tmp_dir/adaptive-min-max"
+grep -q "2 measured runs" "$tmp_dir/adaptive-min-max"
+grep -q "2/2 succeeded" "$tmp_dir/adaptive-min-max"
+
+"$benchrun" --min-runs 2 --target-time 0 -- /bin/echo adaptive-min \
+    >"$tmp_dir/adaptive-min"
+grep -q "2 measured runs" "$tmp_dir/adaptive-min"
+
+"$benchrun" --max-runs 3 -- /bin/echo adaptive-max \
+    >"$tmp_dir/adaptive-max"
+grep -q "3 measured runs" "$tmp_dir/adaptive-max"
 
 "$benchrun" --shell -- printf 'shell-mode-ok' >"$tmp_dir/shell"
 grep -q "shell-mode-ok" "$tmp_dir/shell"

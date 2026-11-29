@@ -283,6 +283,17 @@ bool succeeded(const RunResult& result) {
     return result.outcome == RunOutcome::succeeded;
 }
 
+bool should_stop_adaptive(const Config& cfg, std::size_t count, double elapsed_ms) {
+    if (cfg.target_time_ms > 0)
+        return count >= cfg.min_runs &&
+               elapsed_ms >= static_cast<double>(cfg.target_time_ms);
+    if (cfg.min_runs_explicit)
+        return count >= cfg.min_runs;
+    if (cfg.max_runs_explicit)
+        return count >= cfg.max_runs;
+    return count >= cfg.min_runs;
+}
+
 } // namespace
 
 BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
@@ -297,7 +308,10 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
     }
 
     execution.results.warmups.reserve(cfg.warmup);
-    execution.results.measured.reserve(cfg.runs);
+    if (cfg.adaptive)
+        execution.results.measured.reserve(cfg.max_runs > 0 ? cfg.max_runs : cfg.min_runs);
+    else
+        execution.results.measured.reserve(cfg.runs);
     for (std::size_t i = 0; i < cfg.warmup; ++i) {
         RunExecution run = executor.execute(i, true);
         if (const auto* error = std::get_if<RunnerError>(&run)) {
@@ -311,13 +325,35 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
         execution.results.warmups.push_back(std::move(result));
     }
 
-    for (std::size_t i = 0; i < cfg.runs; ++i) {
+    if (!cfg.adaptive) {
+        for (std::size_t i = 0; i < cfg.runs; ++i) {
+            RunExecution run = executor.execute(i, false);
+            if (const auto* error = std::get_if<RunnerError>(&run)) {
+                execution.error = *error;
+                return execution;
+            }
+            execution.results.measured.push_back(std::get<RunResult>(std::move(run)));
+        }
+        return execution;
+    }
+
+    double elapsed_ms = 0.0;
+    for (std::size_t i = 0; ; ++i) {
+        if (cfg.max_runs > 0 && i >= cfg.max_runs)
+            break;
+
         RunExecution run = executor.execute(i, false);
         if (const auto* error = std::get_if<RunnerError>(&run)) {
             execution.error = *error;
             return execution;
         }
-        execution.results.measured.push_back(std::get<RunResult>(std::move(run)));
+        auto result = std::get<RunResult>(std::move(run));
+        elapsed_ms += result.wall_ms;
+        const std::size_t count = i + 1;
+        execution.results.measured.push_back(std::move(result));
+
+        if (should_stop_adaptive(cfg, count, elapsed_ms))
+            break;
     }
     return execution;
 }

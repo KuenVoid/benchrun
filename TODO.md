@@ -7,8 +7,6 @@ This list contains planned work that is not currently implemented.
 - Add configurable timeout escalation: send `SIGTERM`, wait for a configurable
   grace period, then send `SIGKILL`.
 - Add user-selectable termination signals.
-- Add adaptive repetition modes with minimum and maximum sample counts and
-  elapsed-time targets.
 - Add CPU-affinity and scheduling-priority controls.
 - Add explicit warm-cache and cold-cache setup modes.
 
