@@ -53,7 +53,6 @@ void test_cli_parsing() {
     const Config duration = parse({"benchrun", "--duration", "250", "--", "/bin/true"});
     assert(duration.adaptive);
     assert(duration.target_time_ms == 250);
-    assert(duration.duration_ms == 250);
 
     rejected = false;
     try {

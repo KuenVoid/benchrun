@@ -283,6 +283,17 @@ bool succeeded(const RunResult& result) {
     return result.outcome == RunOutcome::succeeded;
 }
 
+bool should_stop_adaptive(const Config& cfg, std::size_t count, double elapsed_ms) {
+    if (cfg.target_time_ms > 0)
+        return count >= cfg.min_runs &&
+               elapsed_ms >= static_cast<double>(cfg.target_time_ms);
+    if (cfg.min_runs_explicit)
+        return count >= cfg.min_runs;
+    if (cfg.max_runs_explicit)
+        return count >= cfg.max_runs;
+    return count >= cfg.min_runs;
+}
+
 } // namespace
 
 BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
@@ -341,24 +352,8 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
         const std::size_t count = i + 1;
         execution.results.measured.push_back(std::move(result));
 
-        if (cfg.max_runs > 0 && count >= cfg.max_runs)
+        if (should_stop_adaptive(cfg, count, elapsed_ms))
             break;
-        if (cfg.target_time_ms > 0) {
-            if (count >= cfg.min_runs &&
-                elapsed_ms >= static_cast<double>(cfg.target_time_ms))
-                break;
-        } else if (cfg.min_runs_explicit) {
-            if (count >= cfg.min_runs)
-                break;
-        } else if (cfg.max_runs_explicit) {
-            if (count >= cfg.max_runs)
-                break;
-        } else if (cfg.max_runs > 0 && cfg.min_runs == 1) {
-            if (count >= cfg.max_runs)
-                break;
-        } else if (count >= cfg.min_runs) {
-            break;
-        }
     }
     return execution;
 }

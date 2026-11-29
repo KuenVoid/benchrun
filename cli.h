@@ -12,7 +12,6 @@ struct Config {
     std::size_t max_runs = 0;
     std::size_t warmup = 0;
     std::uint64_t target_time_ms = 0;
-    std::uint64_t duration_ms = 0;
     bool adaptive = false;
     bool runs_explicit = false;
     bool min_runs_explicit = false;

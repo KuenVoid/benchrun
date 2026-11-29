@@ -146,12 +146,12 @@ void print_json(const Config& cfg, const BenchmarkSummary& summary,
         out << "\"" << json_escape(cfg.command[i]) << "\"";
     }
     out << "],"
-              << "\"configuration\":{\"runs\":" << cfg.runs
+              << "\"configuration\":{\"runs\":"
+              << (cfg.adaptive ? summary.total_runs : cfg.runs)
               << ",\"adaptive\":" << (cfg.adaptive ? "true" : "false")
               << ",\"min_runs\":" << cfg.min_runs
               << ",\"max_runs\":" << cfg.max_runs
               << ",\"target_time_ms\":" << cfg.target_time_ms
-              << ",\"duration_ms\":" << cfg.duration_ms
               << ",\"warmup\":" << cfg.warmup
               << ",\"quiet\":" << (cfg.quiet ? "true" : "false")
               << ",\"shell\":" << (cfg.use_shell ? "true" : "false")
@@ -220,7 +220,8 @@ void print_verbose(std::span<const RunResult> warmups,
 
 } // namespace
 
-bool print_report(const Config& cfg, const BenchmarkSummary& summary) {
+bool print_report(const Config& cfg, const BenchmarkSummary& summary,
+                  std::span<const RunResult> measured) {
     std::cout << "Benchmark: ";
     for (std::size_t i = 0; i < cfg.command.size(); ++i) {
         if (i > 0)
@@ -244,6 +245,13 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary) {
         std::cout << " (" << summary.failed_runs << " failed, " << summary.timed_out_runs << " timed out)";
     }
     std::cout << "\n\n";
+
+    if (!measured.empty()) {
+        double total_wall_ms = 0.0;
+        for (const RunResult& run : measured)
+            total_wall_ms += run.wall_ms;
+        std::cout << "Total time: " << format_duration(total_wall_ms) << "\n\n";
+    }
 
     std::cout << std::left << std::setw(10) << "Metric" << std::setw(24) << "Mean +- Stddev" << std::setw(14) << "Median"
               << std::setw(14) << "Min" << std::setw(14) << "Max" << '\n'
@@ -299,7 +307,7 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
         }
         std::cout << "Report written to report.csv\n";
     } else {
-        if (!print_report(cfg, summary))
+        if (!print_report(cfg, summary, measured))
             return false;
         if (cfg.verbose)
             print_verbose(warmups, measured);

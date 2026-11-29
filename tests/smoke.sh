@@ -22,6 +22,7 @@ grep -q "missing command" "$tmp_dir/missing"
 
 "$benchrun" -n 2 -- /bin/echo success >"$tmp_dir/arg-mode"
 grep -q "2/2 succeeded" "$tmp_dir/arg-mode"
+grep -q "Total time:" "$tmp_dir/arg-mode"
 
 "$benchrun" -r 2 -- /bin/echo success >"$tmp_dir/runs-short"
 grep -q "2/2 succeeded" "$tmp_dir/runs-short"

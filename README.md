@@ -113,11 +113,20 @@ runs warmups as usual, then continues measured executions until:
    `--target-time` (if a target is set); or
 2. the run count reaches `--max-runs`, which stops execution immediately.
 
-Omitting `--target-time` means min/max sample counts control stopping:
-`--min-runs 5 --max-runs 20` executes 5 to 20 runs as needed to meet the
-minimum and maximum bounds. Omitting `--max-runs` leaves the adaptive loop
-uncapped except by the minimum and optional target-time. `--min-runs` must not
-exceed `--max-runs` when both are set.
+#### Adaptive Stopping Rule
+
+Benchrun completes warmups first; they do not count toward the minimum or target
+time. It then measures runs one at a time, adding each run's wall time to the
+cumulative total. When `--target-time` is set, it stops once both the minimum
+run count and target time are met. If `--max-runs` is reached first, it stops
+there even if the target has not been met. The last run is never interrupted
+just to match the time target exactly.
+
+Without `--target-time`, benchrun stops at the configured sample-count
+threshold: `--min-runs 5 --max-runs 20` stops after five runs, while
+`--max-runs 20` alone runs twenty times. The maximum is always a hard cap.
+Without a maximum, adaptive runs are uncapped. `--min-runs` must not exceed
+`--max-runs` when both are set.
 
 The terminal summary and machine-readable status report the actual measured
 run count; JSON configuration includes `adaptive`, `min_runs`, `max_runs`, and

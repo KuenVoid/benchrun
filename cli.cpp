@@ -73,14 +73,11 @@ void set_adaptive_max(Config& cfg, std::string_view val, std::string_view flag_n
 
 void set_target_time(Config& cfg, std::string_view val, std::string_view flag_name) {
     set_u64<&Config::target_time_ms>(cfg, val, flag_name);
-    cfg.duration_ms = cfg.target_time_ms;
     cfg.adaptive = true;
 }
 
 void set_duration(Config& cfg, std::string_view val, std::string_view flag_name) {
-    set_u64<&Config::duration_ms>(cfg, val, flag_name);
-    cfg.target_time_ms = cfg.duration_ms;
-    cfg.adaptive = true;
+    set_target_time(cfg, val, flag_name);
 }
 
 void set_env(Config& cfg, std::string_view val, std::string_view flag_name) {
@@ -167,7 +164,7 @@ void validate_config(const Config& cfg) {
         throw std::invalid_argument("missing command");
     if (cfg.runs == 0)
         throw std::invalid_argument("--runs must be >= 1");
-    if (cfg.adaptive && (cfg.runs_explicit || cfg.runs != 1))
+    if (cfg.adaptive && cfg.runs_explicit)
         throw std::invalid_argument("--runs/-n/-r cannot be used together with adaptive run flags");
     if (cfg.adaptive && cfg.max_runs > 0 && cfg.min_runs > cfg.max_runs)
         throw std::invalid_argument("--min-runs must be <= --max-runs");
