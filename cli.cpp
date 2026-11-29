@@ -44,12 +44,6 @@ template <std::string Config::* Field> void set_string(Config& cfg, std::string_
     cfg.*Field = std::string(val);
 }
 
-void set_env(Config& cfg, std::string_view val, std::string_view flag_name) {
-    if (val.find('=') == std::string_view::npos)
-        throw std::invalid_argument(std::string(flag_name) + " requires KEY=VALUE");
-    cfg.env.emplace_back(val);
-}
-
 template <auto Config::* Field, std::uint64_t Min = 0> void set_u64(Config& cfg, std::string_view val, std::string_view flag_name) {
     auto parsed = parse_u64(val, flag_name);
     if (parsed < Min)
@@ -60,9 +54,48 @@ template <auto Config::* Field, std::uint64_t Min = 0> void set_u64(Config& cfg,
     cfg.*Field = static_cast<MemberT>(parsed);
 }
 
-constexpr std::array<FlagSpec, 17> kFlags = {{
-    {"-r", "--runs", "<int>", "Number of benchmark runs (default: 1)", true, &set_u64<&Config::runs, 1>},
-    {"-n", "--runs", "<int>", "Alias for -r/--runs", true, &set_u64<&Config::runs, 1>},
+void set_runs(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::runs, 1>(cfg, val, flag_name);
+    cfg.runs_explicit = true;
+}
+
+void set_adaptive_min(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::min_runs, 1>(cfg, val, flag_name);
+    cfg.min_runs_explicit = true;
+    cfg.adaptive = true;
+}
+
+void set_adaptive_max(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::max_runs, 1>(cfg, val, flag_name);
+    cfg.max_runs_explicit = true;
+    cfg.adaptive = true;
+}
+
+void set_target_time(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::target_time_ms>(cfg, val, flag_name);
+    cfg.duration_ms = cfg.target_time_ms;
+    cfg.adaptive = true;
+}
+
+void set_duration(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::duration_ms>(cfg, val, flag_name);
+    cfg.target_time_ms = cfg.duration_ms;
+    cfg.adaptive = true;
+}
+
+void set_env(Config& cfg, std::string_view val, std::string_view flag_name) {
+    if (val.find('=') == std::string_view::npos)
+        throw std::invalid_argument(std::string(flag_name) + " requires KEY=VALUE");
+    cfg.env.emplace_back(val);
+}
+
+constexpr std::array<FlagSpec, 21> kFlags = {{
+    {"-r", "--runs", "<int>", "Number of benchmark runs (default: 1)", true, &set_runs},
+    {"-n", "--runs", "<int>", "Alias for -r/--runs", true, &set_runs},
+    {"", "--min-runs", "<int>", "Minimum measured runs in adaptive mode (default: 1)", true, &set_adaptive_min},
+    {"", "--max-runs", "<int>", "Maximum measured runs in adaptive mode", true, &set_adaptive_max},
+    {"", "--target-time", "<ms>", "Stop adaptive mode after elapsed target time", true, &set_target_time},
+    {"", "--duration", "<ms>", "Alias for --target-time", true, &set_duration},
     {"-w", "--warmup", "<int>", "Number of warmup runs (default: 0)", true, &set_u64<&Config::warmup>},
     {"-q", "--quiet", "", "Suppress child stdout and stderr", false, &set_flag<&Config::quiet>},
     {"-s", "--shell", "", "Run command via /bin/sh -c", false, &set_flag<&Config::use_shell>},
@@ -134,6 +167,10 @@ void validate_config(const Config& cfg) {
         throw std::invalid_argument("missing command");
     if (cfg.runs == 0)
         throw std::invalid_argument("--runs must be >= 1");
+    if (cfg.adaptive && (cfg.runs_explicit || cfg.runs != 1))
+        throw std::invalid_argument("--runs/-n/-r cannot be used together with adaptive run flags");
+    if (cfg.adaptive && cfg.max_runs > 0 && cfg.min_runs > cfg.max_runs)
+        throw std::invalid_argument("--min-runs must be <= --max-runs");
     if (!cfg.stdin_file.empty() && cfg.null_stdin)
         throw std::invalid_argument("--stdin-file and --null-stdin cannot be used together");
 }

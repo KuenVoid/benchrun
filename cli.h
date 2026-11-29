@@ -8,7 +8,15 @@
 /** Complete command-line configuration for one benchrun invocation. */
 struct Config {
     std::size_t runs = 1;
+    std::size_t min_runs = 1;
+    std::size_t max_runs = 0;
     std::size_t warmup = 0;
+    std::uint64_t target_time_ms = 0;
+    std::uint64_t duration_ms = 0;
+    bool adaptive = false;
+    bool runs_explicit = false;
+    bool min_runs_explicit = false;
+    bool max_runs_explicit = false;
     bool quiet = false;
     bool use_shell = false;
     bool json_output = false;

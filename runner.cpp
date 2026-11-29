@@ -297,7 +297,10 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
     }
 
     execution.results.warmups.reserve(cfg.warmup);
-    execution.results.measured.reserve(cfg.runs);
+    if (cfg.adaptive)
+        execution.results.measured.reserve(cfg.max_runs > 0 ? cfg.max_runs : cfg.min_runs);
+    else
+        execution.results.measured.reserve(cfg.runs);
     for (std::size_t i = 0; i < cfg.warmup; ++i) {
         RunExecution run = executor.execute(i, true);
         if (const auto* error = std::get_if<RunnerError>(&run)) {
@@ -311,13 +314,51 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
         execution.results.warmups.push_back(std::move(result));
     }
 
-    for (std::size_t i = 0; i < cfg.runs; ++i) {
+    if (!cfg.adaptive) {
+        for (std::size_t i = 0; i < cfg.runs; ++i) {
+            RunExecution run = executor.execute(i, false);
+            if (const auto* error = std::get_if<RunnerError>(&run)) {
+                execution.error = *error;
+                return execution;
+            }
+            execution.results.measured.push_back(std::get<RunResult>(std::move(run)));
+        }
+        return execution;
+    }
+
+    double elapsed_ms = 0.0;
+    for (std::size_t i = 0; ; ++i) {
+        if (cfg.max_runs > 0 && i >= cfg.max_runs)
+            break;
+
         RunExecution run = executor.execute(i, false);
         if (const auto* error = std::get_if<RunnerError>(&run)) {
             execution.error = *error;
             return execution;
         }
-        execution.results.measured.push_back(std::get<RunResult>(std::move(run)));
+        auto result = std::get<RunResult>(std::move(run));
+        elapsed_ms += result.wall_ms;
+        const std::size_t count = i + 1;
+        execution.results.measured.push_back(std::move(result));
+
+        if (cfg.max_runs > 0 && count >= cfg.max_runs)
+            break;
+        if (cfg.target_time_ms > 0) {
+            if (count >= cfg.min_runs &&
+                elapsed_ms >= static_cast<double>(cfg.target_time_ms))
+                break;
+        } else if (cfg.min_runs_explicit) {
+            if (count >= cfg.min_runs)
+                break;
+        } else if (cfg.max_runs_explicit) {
+            if (count >= cfg.max_runs)
+                break;
+        } else if (cfg.max_runs > 0 && cfg.min_runs == 1) {
+            if (count >= cfg.max_runs)
+                break;
+        } else if (count >= cfg.min_runs) {
+            break;
+        }
     }
     return execution;
 }

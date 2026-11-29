@@ -147,6 +147,11 @@ void print_json(const Config& cfg, const BenchmarkSummary& summary,
     }
     out << "],"
               << "\"configuration\":{\"runs\":" << cfg.runs
+              << ",\"adaptive\":" << (cfg.adaptive ? "true" : "false")
+              << ",\"min_runs\":" << cfg.min_runs
+              << ",\"max_runs\":" << cfg.max_runs
+              << ",\"target_time_ms\":" << cfg.target_time_ms
+              << ",\"duration_ms\":" << cfg.duration_ms
               << ",\"warmup\":" << cfg.warmup
               << ",\"quiet\":" << (cfg.quiet ? "true" : "false")
               << ",\"shell\":" << (cfg.use_shell ? "true" : "false")
@@ -222,7 +227,17 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary) {
             std::cout << ' ';
         std::cout << cfg.command[i];
     }
-    std::cout << " (" << cfg.runs << " runs, " << cfg.warmup << " warmup)\n";
+    if (cfg.adaptive) {
+        std::cout << " (" << summary.total_runs << " measured runs, " << cfg.warmup << " warmup";
+        std::cout << ", adaptive: min=" << cfg.min_runs;
+        if (cfg.max_runs > 0)
+            std::cout << ", max=" << cfg.max_runs;
+        if (cfg.target_time_ms > 0)
+            std::cout << ", target=" << cfg.target_time_ms << " ms";
+        std::cout << ")\n";
+    } else {
+        std::cout << " (" << cfg.runs << " runs, " << cfg.warmup << " warmup)\n";
+    }
 
     std::cout << "Status:    " << summary.succeeded << '/' << summary.total_runs << " succeeded";
     if (summary.failed_runs > 0 || summary.timed_out_runs > 0) {

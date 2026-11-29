@@ -39,6 +39,10 @@ benchrun ./my_program arg1 arg2
 # 10 measured runs with 2 warmups, muting program stdout/stderr
 benchrun -n 10 -w 2 -q ./my_sort 100000
 
+# Run at least 5 times, stop after at least 2 seconds of measured wall time,
+# and never exceed 50 measured runs
+benchrun --min-runs 5 --target-time 2000 --max-runs 50 ./my_sort 100000
+
 # Enforce a 2-second timeout and a 256 MB virtual-address-space limit
 benchrun -t 2000 -m 256 ./my_program
 
@@ -76,6 +80,10 @@ benchrun --cwd /tmp --env MODE=test --clear-env --null-stdin -- ./my_app
 |---|---|---|
 | `-n, -r, --runs <int>` | `1` | Number of measured executions |
 | `-w, --warmup <int>` | `0` | Unmeasured warmup runs before timing |
+| `--min-runs <int>` | `1` | Minimum measured runs in adaptive mode |
+| `--max-runs <int>` | unlimited | Maximum measured runs in adaptive mode |
+| `--target-time <ms>` | `0` (off) | Accumulated measured wall time required to stop adaptive mode |
+| `--duration <ms>` | `0` (off) | Alias for `--target-time` |
 | `-q, --quiet` | `false` | Redirect child `stdout`/`stderr` to `/dev/null` |
 | `-s, --shell` | `false` | Execute command via `/bin/sh -c` (supports pipes/redirects) |
 | `-t, --timeout <ms>` | `0` (off) | Kill child with `SIGKILL` if execution exceeds limit |
@@ -94,6 +102,26 @@ benchrun --cwd /tmp --env MODE=test --clear-env --null-stdin -- ./my_app
 Shell mode treats the command arguments as raw `/bin/sh` syntax; it does not
 quote or escape individual arguments. Use normal shell quoting when invoking
 `benchrun`, and use normal argv mode when arguments must be passed literally.
+
+### Adaptive repetition
+
+Adaptive mode is enabled by `--min-runs`, `--max-runs`, `--target-time`, or
+`--duration`. It cannot be combined with `-n`, `-r`, or `--runs`. Benchrun
+runs warmups as usual, then continues measured executions until:
+
+1. the run count reaches `--min-runs` and accumulated measured wall time reaches
+   `--target-time` (if a target is set); or
+2. the run count reaches `--max-runs`, which stops execution immediately.
+
+Omitting `--target-time` means min/max sample counts control stopping:
+`--min-runs 5 --max-runs 20` executes 5 to 20 runs as needed to meet the
+minimum and maximum bounds. Omitting `--max-runs` leaves the adaptive loop
+uncapped except by the minimum and optional target-time. `--min-runs` must not
+exceed `--max-runs` when both are set.
+
+The terminal summary and machine-readable status report the actual measured
+run count; JSON configuration includes `adaptive`, `min_runs`, `max_runs`, and
+`target_time_ms`. Existing fixed-run JSON and CSV fields remain unchanged.
 
 Each measured wall-clock value starts after `fork()` returns in the parent and
 ends when the child is reaped, so it includes child setup, process startup,

@@ -22,6 +22,7 @@ enable_testing()
 add_executable(benchrun_unit_tests
     tests/unit_tests.cpp
     cli.cpp
+    runner.cpp
     stats.cpp
 )
 target_compile_features(benchrun_unit_tests PRIVATE cxx_std_20)
