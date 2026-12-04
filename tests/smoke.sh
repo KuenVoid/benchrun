@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 
 "$benchrun" --help >"$tmp_dir/help"
 grep -q "Usage:" "$tmp_dir/help"
+grep -q -- "--auto-stop" "$tmp_dir/help"
 
 "$benchrun" -h >"$tmp_dir/help-short"
 grep -q "Usage:" "$tmp_dir/help-short"
@@ -46,6 +47,27 @@ grep -q "2 measured runs" "$tmp_dir/adaptive-min"
 "$benchrun" --max-runs 3 -- /bin/echo adaptive-max \
     >"$tmp_dir/adaptive-max"
 grep -q "3 measured runs" "$tmp_dir/adaptive-max"
+
+"$benchrun" --auto-stop --tolerance 1000000000 --stable-count 1 \
+    --max-runs 10 -- /usr/bin/true >"$tmp_dir/auto-stop-summary"
+grep -q '^Stablized time:' "$tmp_dir/auto-stop-summary"
+awk '/^Total time:/ { total = NR } /^Stablized time:/ { stabilized = NR }
+    END { exit !(total > 0 && stabilized > total) }' "$tmp_dir/auto-stop-summary"
+
+(cd "$tmp_dir" && "$benchrun" --auto-stop --tolerance 1000000000 \
+    --stable-count 1 --max-runs 10 --json -- /usr/bin/true) >"$tmp_dir/auto-stop-json-terminal"
+grep -Eq '"status":\{"total":([6-9]|10),' "$tmp_dir/report.json"
+grep -q '"auto_stop":true' "$tmp_dir/report.json"
+grep -Eq '([6-9]|10) measured runs' "$tmp_dir/auto-stop-json-terminal"
+
+(cd "$tmp_dir" && "$benchrun" --auto-stop --tolerance 1000000000 \
+    --stable-count 1 --max-runs 10 --runs-json -- /usr/bin/true) >"$tmp_dir/auto-stop-runs-json-terminal"
+grep -Eq '"measured_runs":([6-9]|10)' "$tmp_dir/report.json"
+
+if "$benchrun" --auto-stop --max-runs 2 --min-runs 3 -- /bin/true >"$tmp_dir/auto-stop-bad-range" 2>&1; then
+    echo "auto-stop minimum greater than cap unexpectedly succeeded" >&2
+    exit 1
+fi
 
 "$benchrun" --shell -- printf 'shell-mode-ok' >"$tmp_dir/shell"
 grep -q "shell-mode-ok" "$tmp_dir/shell"

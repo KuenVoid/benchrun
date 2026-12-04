@@ -1,6 +1,8 @@
 #include "reporter.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -30,6 +32,26 @@ std::string format_duration(double ms) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2) << value << unit;
     return oss.str();
+}
+
+bool summarize_recent_runs(std::span<const RunResult> measured, double& median, double& maximum_error) {
+    std::array<double, 5> recent{};
+    std::size_t count = 0;
+    for (std::size_t i = measured.size(); i > 0 && count < recent.size(); --i) {
+        const RunResult& run = measured[i - 1];
+        if (run.outcome == RunOutcome::succeeded)
+            recent[count++] = run.wall_ms;
+    }
+    if (count == 0)
+        return false;
+
+    std::sort(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(count));
+    median = count % 2 == 0 ? (recent[count / 2 - 1] + recent[count / 2]) / 2.0
+                            : recent[count / 2];
+    maximum_error = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+        maximum_error = std::max(maximum_error, std::abs(recent[i] - median));
+    return true;
 }
 
 std::string format_bytes(double bytes) {
@@ -149,9 +171,12 @@ void print_json(const Config& cfg, const BenchmarkSummary& summary,
               << "\"configuration\":{\"runs\":"
               << (cfg.adaptive ? summary.total_runs : cfg.runs)
               << ",\"adaptive\":" << (cfg.adaptive ? "true" : "false")
+              << ",\"auto_stop\":" << (cfg.auto_stop ? "true" : "false")
               << ",\"min_runs\":" << cfg.min_runs
               << ",\"max_runs\":" << cfg.max_runs
               << ",\"target_time_ms\":" << cfg.target_time_ms
+              << ",\"tolerance_ms\":" << cfg.tolerance_ms
+              << ",\"stable_count\":" << cfg.stable_count
               << ",\"warmup\":" << cfg.warmup
               << ",\"quiet\":" << (cfg.quiet ? "true" : "false")
               << ",\"shell\":" << (cfg.use_shell ? "true" : "false")
@@ -182,7 +207,7 @@ void print_json(const Config& cfg, const BenchmarkSummary& summary,
 void print_runs_json_only(std::span<const RunResult> warmups,
                           std::span<const RunResult> measured,
                           std::ostream& out) {
-    out << "{\"schema_version\":1,\"runs\":";
+    out << "{\"schema_version\":1,\"measured_runs\":" << measured.size() << ",\"runs\":";
     print_runs_json(out, warmups, measured);
     out << "}\n";
 }
@@ -235,6 +260,9 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
             std::cout << ", max=" << cfg.max_runs;
         if (cfg.target_time_ms > 0)
             std::cout << ", target=" << cfg.target_time_ms << " ms";
+        if (cfg.auto_stop)
+            std::cout << ", auto-stop: tolerance=" << cfg.tolerance_ms
+                      << " ms, stable-count=" << cfg.stable_count;
         std::cout << ")\n";
     } else {
         std::cout << " (" << cfg.runs << " runs, " << cfg.warmup << " warmup)\n";
@@ -250,7 +278,16 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
         double total_wall_ms = 0.0;
         for (const RunResult& run : measured)
             total_wall_ms += run.wall_ms;
-        std::cout << "Total time: " << format_duration(total_wall_ms) << "\n\n";
+        std::cout << "Total time: " << format_duration(total_wall_ms) << '\n';
+        if (cfg.auto_stop) {
+            double stabilized_ms = 0.0;
+            double maximum_error_ms = 0.0;
+            if (summarize_recent_runs(measured, stabilized_ms, maximum_error_ms)) {
+                std::cout << "Stablized time: " << format_duration(stabilized_ms)
+                          << " +- " << format_duration(maximum_error_ms) << '\n';
+            }
+        }
+        std::cout << '\n';
     }
 
     std::cout << std::left << std::setw(10) << "Metric" << std::setw(24) << "Mean +- Stddev" << std::setw(14) << "Median"
@@ -279,7 +316,7 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
             std::cerr << "benchrun: failed to write report.json\n";
             return false;
         }
-        std::cout << "Report written to report.json\n";
+        std::cout << "Report written to report.json (" << measured.size() << " measured runs)\n";
     } else if (cfg.json_output) {
         std::ofstream out("report.json");
         if (!out) {
@@ -292,7 +329,7 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
             std::cerr << "benchrun: failed to write report.json\n";
             return false;
         }
-        std::cout << "Report written to report.json\n";
+        std::cout << "Report written to report.json (" << measured.size() << " measured runs)\n";
     } else if (cfg.csv_output) {
         std::ofstream out("report.csv");
         if (!out) {
@@ -305,7 +342,7 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
             std::cerr << "benchrun: failed to write report.csv\n";
             return false;
         }
-        std::cout << "Report written to report.csv\n";
+        std::cout << "Report written to report.csv (" << measured.size() << " measured runs)\n";
     } else {
         if (!print_report(cfg, summary, measured))
             return false;

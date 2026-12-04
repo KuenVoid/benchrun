@@ -43,6 +43,9 @@ benchrun -n 10 -w 2 -q ./my_sort 100000
 # and never exceed 50 measured runs
 benchrun --min-runs 5 --target-time 2000 --max-runs 50 ./my_sort 100000
 
+# Stop once timings stabilize, with a 1 ms tolerance and a 500-run default cap
+benchrun --auto-stop --tolerance 1 --stable-count 5 ./my_sort 100000
+
 # Enforce a 2-second timeout and a 256 MB virtual-address-space limit
 benchrun -t 2000 -m 256 ./my_program
 
@@ -84,6 +87,9 @@ benchrun --cwd /tmp --env MODE=test --clear-env --null-stdin -- ./my_app
 | `--max-runs <int>` | unlimited | Maximum measured runs in adaptive mode |
 | `--target-time <ms>` | `0` (off) | Accumulated measured wall time required to stop adaptive mode |
 | `--duration <ms>` | `0` (off) | Alias for `--target-time` |
+| `--auto-stop` | `false` | Stop adaptive mode after measured timings stabilize |
+| `--tolerance <ms>` | `100` | Maximum absolute difference from the recent median considered stable; requires `--auto-stop` |
+| `--stable-count <runs>` | `5` | Consecutive within-tolerance comparisons required; requires `--auto-stop` |
 | `-q, --quiet` | `false` | Redirect child `stdout`/`stderr` to `/dev/null` |
 | `-s, --shell` | `false` | Execute command via `/bin/sh -c` (supports pipes/redirects) |
 | `-t, --timeout <ms>` | `0` (off) | Kill child with `SIGKILL` if execution exceeds limit |
@@ -105,9 +111,10 @@ quote or escape individual arguments. Use normal shell quoting when invoking
 
 ### Adaptive repetition
 
-Adaptive mode is enabled by `--min-runs`, `--max-runs`, `--target-time`, or
-`--duration`. It cannot be combined with `-n`, `-r`, or `--runs`. Benchrun
-runs warmups as usual, then continues measured executions until:
+Adaptive mode is enabled by `--min-runs`, `--max-runs`, `--target-time`,
+`--duration`, or `--auto-stop`. It cannot be combined with `-n`, `-r`, or
+`--runs`. Benchrun runs warmups as usual, then continues measured executions
+until:
 
 1. the run count reaches `--min-runs` and accumulated measured wall time reaches
    `--target-time` (if a target is set); or
@@ -122,11 +129,34 @@ run count and target time are met. If `--max-runs` is reached first, it stops
 there even if the target has not been met. The last run is never interrupted
 just to match the time target exactly.
 
-Without `--target-time`, benchrun stops at the configured sample-count
-threshold: `--min-runs 5 --max-runs 20` stops after five runs, while
-`--max-runs 20` alone runs twenty times. The maximum is always a hard cap.
-Without a maximum, adaptive runs are uncapped. `--min-runs` must not exceed
-`--max-runs` when both are set.
+Without `--auto-stop`, adaptive behavior is unchanged: without
+`--target-time`, benchrun stops at the configured sample-count threshold;
+`--min-runs 5 --max-runs 20` stops after five runs, while `--max-runs 20`
+alone runs twenty times. The maximum is always a hard cap. Adaptive runs
+without `--auto-stop` remain uncapped unless `--max-runs` is supplied.
+`--min-runs` must not exceed `--max-runs` when both are set.
+
+With `--auto-stop`, benchrun also stops after `--stable-count` consecutive
+comparisons meet the timing tolerance. Each completed, successful measured
+wall time is compared with the median of the **five immediately preceding
+successful measured runs**; the current run is not part of its comparison
+window. The absolute difference must be no greater than `--tolerance` in
+milliseconds. A failed or timed-out run clears the comparison window and
+resets the consecutive stable count. Five prior successful measured runs are
+needed for the first comparison, so the first eligible comparison is on run
+six. The `--min-runs` floor always applies.
+
+Auto-stop defaults to a hard cap of 500 measured runs; an explicit
+`--max-runs` replaces that cap. If `--target-time` is also set, both the
+target-time condition and stability condition must be met (after `--min-runs`);
+the maximum remains a hard cap. `--tolerance` and `--stable-count` are only
+valid with `--auto-stop`. The lightweight window check occurs in the parent
+after a child has finished and does not add work to or extend the measured
+child interval. Terminal summaries and JSON output report the actual measured
+run count; `--runs-json` includes an explicit `measured_runs` count alongside
+the per-run records. The terminal summary also prints `Stablized time` after
+`Total time`, using the median of the latest five successful runs and the
+maximum absolute deviation from that median.
 
 The terminal summary and machine-readable status report the actual measured
 run count; JSON configuration includes `adaptive`, `min_runs`, `max_runs`, and

@@ -10,12 +10,17 @@ struct Config {
     std::size_t runs = 1;
     std::size_t min_runs = 1;
     std::size_t max_runs = 0;
+    std::size_t stable_count = 5;
     std::size_t warmup = 0;
     std::uint64_t target_time_ms = 0;
+    double tolerance_ms = 100.0;
     bool adaptive = false;
+    bool auto_stop = false;
     bool runs_explicit = false;
     bool min_runs_explicit = false;
     bool max_runs_explicit = false;
+    bool tolerance_explicit = false;
+    bool stable_count_explicit = false;
     bool quiet = false;
     bool use_shell = false;
     bool json_output = false;
