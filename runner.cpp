@@ -1,9 +1,11 @@
 #include "runner.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cerrno>
 #include <csignal>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -294,6 +296,12 @@ bool should_stop_adaptive(const Config& cfg, std::size_t count, double elapsed_m
     return count >= cfg.min_runs;
 }
 
+double median_of_five(const std::array<double, 5>& values) {
+    std::array<double, 5> sorted = values;
+    std::sort(sorted.begin(), sorted.end());
+    return sorted[2];
+}
+
 } // namespace
 
 BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
@@ -309,7 +317,7 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
 
     execution.results.warmups.reserve(cfg.warmup);
     if (cfg.adaptive)
-        execution.results.measured.reserve(cfg.max_runs > 0 ? cfg.max_runs : cfg.min_runs);
+        execution.results.measured.reserve(cfg.max_runs > 0 ? cfg.max_runs : (cfg.auto_stop ? 500 : cfg.min_runs));
     else
         execution.results.measured.reserve(cfg.runs);
     for (std::size_t i = 0; i < cfg.warmup; ++i) {
@@ -338,8 +346,13 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
     }
 
     double elapsed_ms = 0.0;
+    std::array<double, 5> comparison_window{};
+    std::size_t window_size = 0;
+    std::size_t next_window_index = 0;
+    std::size_t stable_streak = 0;
+    const std::size_t max_runs = cfg.auto_stop && cfg.max_runs == 0 ? 500 : cfg.max_runs;
     for (std::size_t i = 0; ; ++i) {
-        if (cfg.max_runs > 0 && i >= cfg.max_runs)
+        if (max_runs > 0 && i >= max_runs)
             break;
 
         RunExecution run = executor.execute(i, false);
@@ -350,8 +363,32 @@ BenchmarkExecution run_benchmark(const Config& cfg, CommandExecutor& executor) {
         auto result = std::get<RunResult>(std::move(run));
         elapsed_ms += result.wall_ms;
         const std::size_t count = i + 1;
+        if (cfg.auto_stop) {
+            if (!succeeded(result)) {
+                stable_streak = 0;
+                window_size = 0;
+                next_window_index = 0;
+            } else {
+                if (window_size == comparison_window.size() && count >= cfg.min_runs) {
+                    const double error = std::abs(result.wall_ms - median_of_five(comparison_window));
+                    stable_streak = error <= cfg.tolerance_ms ? stable_streak + 1 : 0;
+                } else if (count >= cfg.min_runs) {
+                    stable_streak = 0;
+                }
+                comparison_window[next_window_index] = result.wall_ms;
+                next_window_index = (next_window_index + 1) % comparison_window.size();
+                window_size = std::min(window_size + 1, comparison_window.size());
+            }
+        }
         execution.results.measured.push_back(std::move(result));
 
+        if (cfg.auto_stop) {
+            const bool target_satisfied = cfg.target_time_ms == 0 ||
+                (count >= cfg.min_runs && elapsed_ms >= static_cast<double>(cfg.target_time_ms));
+            if (count >= cfg.min_runs && target_satisfied && stable_streak >= cfg.stable_count)
+                break;
+            continue;
+        }
         if (should_stop_adaptive(cfg, count, elapsed_ms))
             break;
     }

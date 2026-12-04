@@ -2,6 +2,7 @@
 
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
@@ -36,8 +37,27 @@ std::uint64_t parse_u64(std::string_view sv, std::string_view flag_name) {
     return output;
 }
 
+double parse_nonnegative_double(std::string_view sv, std::string_view flag_name) {
+    if (sv.empty())
+        throw std::invalid_argument(std::string(flag_name) +
+                                    " must be a non-negative finite number of milliseconds");
+    double output = 0.0;
+    const char* begin = sv.data();
+    const char* end = begin + sv.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, output);
+    if (ec != std::errc{} || ptr != end || !std::isfinite(output) || output < 0.0)
+        throw std::invalid_argument(std::string(flag_name) +
+                                    " must be a non-negative finite number of milliseconds");
+    return output;
+}
+
 template <bool Config::* Field> void set_flag(Config& cfg, std::string_view, std::string_view) {
     cfg.*Field = true;
+}
+
+void set_auto_stop(Config& cfg, std::string_view, std::string_view) {
+    cfg.auto_stop = true;
+    cfg.adaptive = true;
 }
 
 template <std::string Config::* Field> void set_string(Config& cfg, std::string_view val, std::string_view) {
@@ -76,6 +96,16 @@ void set_target_time(Config& cfg, std::string_view val, std::string_view flag_na
     cfg.adaptive = true;
 }
 
+void set_tolerance(Config& cfg, std::string_view val, std::string_view flag_name) {
+    cfg.tolerance_ms = parse_nonnegative_double(val, flag_name);
+    cfg.tolerance_explicit = true;
+}
+
+void set_stable_count(Config& cfg, std::string_view val, std::string_view flag_name) {
+    set_u64<&Config::stable_count, 1>(cfg, val, flag_name);
+    cfg.stable_count_explicit = true;
+}
+
 void set_duration(Config& cfg, std::string_view val, std::string_view flag_name) {
     set_target_time(cfg, val, flag_name);
 }
@@ -86,13 +116,16 @@ void set_env(Config& cfg, std::string_view val, std::string_view flag_name) {
     cfg.env.emplace_back(val);
 }
 
-constexpr std::array<FlagSpec, 21> kFlags = {{
+constexpr std::array<FlagSpec, 24> kFlags = {{
     {"-r", "--runs", "<int>", "Number of benchmark runs (default: 1)", true, &set_runs},
     {"-n", "--runs", "<int>", "Alias for -r/--runs", true, &set_runs},
     {"", "--min-runs", "<int>", "Minimum measured runs in adaptive mode (default: 1)", true, &set_adaptive_min},
     {"", "--max-runs", "<int>", "Maximum measured runs in adaptive mode", true, &set_adaptive_max},
     {"", "--target-time", "<ms>", "Stop adaptive mode after elapsed target time", true, &set_target_time},
     {"", "--duration", "<ms>", "Alias for --target-time", true, &set_duration},
+    {"", "--auto-stop", "", "Stop adaptive mode after timings stabilize (default max: 500 runs)", false, &set_auto_stop},
+    {"", "--tolerance", "<ms>", "Maximum timing difference considered stable (default: 100 ms)", true, &set_tolerance},
+    {"", "--stable-count", "<runs>", "Consecutive stable comparisons required (default: 5)", true, &set_stable_count},
     {"-w", "--warmup", "<int>", "Number of warmup runs (default: 0)", true, &set_u64<&Config::warmup>},
     {"-q", "--quiet", "", "Suppress child stdout and stderr", false, &set_flag<&Config::quiet>},
     {"-s", "--shell", "", "Run command via /bin/sh -c", false, &set_flag<&Config::use_shell>},
@@ -152,6 +185,8 @@ Config parse_cli(int argc, char** argv) {
 
         break;
     }
+    if (result.auto_stop && !result.max_runs_explicit)
+        result.max_runs = 500;
     if (result.command.empty() && !result.show_help)
         throw std::invalid_argument("missing command");
     return result;
@@ -166,6 +201,12 @@ void validate_config(const Config& cfg) {
         throw std::invalid_argument("--runs must be >= 1");
     if (cfg.adaptive && cfg.runs_explicit)
         throw std::invalid_argument("--runs/-n/-r cannot be used together with adaptive run flags");
+    if (!cfg.auto_stop && cfg.tolerance_explicit)
+        throw std::invalid_argument("--tolerance requires --auto-stop");
+    if (!cfg.auto_stop && cfg.stable_count_explicit)
+        throw std::invalid_argument("--stable-count requires --auto-stop");
+    if (cfg.auto_stop && cfg.max_runs == 0)
+        throw std::invalid_argument("--auto-stop requires a finite --max-runs limit");
     if (cfg.adaptive && cfg.max_runs > 0 && cfg.min_runs > cfg.max_runs)
         throw std::invalid_argument("--min-runs must be <= --max-runs");
     if (!cfg.stdin_file.empty() && cfg.null_stdin)

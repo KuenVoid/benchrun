@@ -54,9 +54,59 @@ void test_cli_parsing() {
     assert(duration.adaptive);
     assert(duration.target_time_ms == 250);
 
+    const Config auto_stop = parse({"benchrun", "--auto-stop", "--", "/bin/true"});
+    assert(auto_stop.adaptive);
+    assert(auto_stop.auto_stop);
+    assert(auto_stop.tolerance_ms == 100.0);
+    assert(auto_stop.stable_count == 5);
+    assert(auto_stop.max_runs == 500);
+
+    const Config auto_stop_custom = parse({"benchrun", "--stable-count", "3", "--tolerance", "1.5",
+                                           "--auto-stop", "--max-runs", "20", "--", "/bin/true"});
+    assert(auto_stop_custom.auto_stop);
+    assert(auto_stop_custom.tolerance_ms == 1.5);
+    assert(auto_stop_custom.stable_count == 3);
+    assert(auto_stop_custom.max_runs == 20);
+
     rejected = false;
     try {
         validate_config(parse({"benchrun", "--runs", "5", "--min-runs", "2", "--", "/bin/true"}));
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
+
+    rejected = false;
+    try {
+        validate_config(parse({"benchrun", "--runs", "5", "--auto-stop", "--", "/bin/true"}));
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
+
+    for (const auto& args : {
+             std::vector<std::string>{"benchrun", "--tolerance", "-1", "--", "/bin/true"},
+             std::vector<std::string>{"benchrun", "--tolerance", "nan", "--", "/bin/true"},
+             std::vector<std::string>{"benchrun", "--stable-count", "0", "--", "/bin/true"},
+             std::vector<std::string>{"benchrun", "--auto-stop", "--tolerance", "invalid", "--", "/bin/true"},
+         }) {
+        rejected = false;
+        try {
+            std::vector<char*> argv;
+            argv.reserve(args.size());
+            for (const auto& arg : args)
+                argv.push_back(const_cast<char*>(arg.c_str()));
+            parse_cli(static_cast<int>(argv.size()), argv.data());
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        assert(rejected);
+    }
+
+    Config tolerance_without_auto_stop = parse({"benchrun", "--tolerance", "1", "--", "/bin/true"});
+    rejected = false;
+    try {
+        validate_config(tolerance_without_auto_stop);
     } catch (const std::invalid_argument&) {
         rejected = true;
     }
@@ -156,10 +206,68 @@ void test_adaptive_runs() {
     assert(max_only_execution.results.measured.size() == 4);
 }
 
+void test_auto_stop_runs() {
+    Config cfg;
+    cfg.command = {"/bin/true"};
+    cfg.auto_stop = true;
+    cfg.adaptive = true;
+    cfg.tolerance_ms = 0.5;
+    cfg.stable_count = 3;
+    cfg.max_runs = 20;
+    cfg.min_runs = 1;
+    FakeExecutor stable({100.0, 100.0, 100.0, 100.0, 100.0, 100.0,
+                         100.0, 100.0, 100.0, 100.0});
+    const BenchmarkExecution stable_execution = run_benchmark(cfg, stable);
+    assert(!stable_execution.error);
+    assert(stable_execution.results.measured.size() == 8);
+
+    cfg.stable_count = 3;
+    FakeExecutor unstable({100.0, 100.0, 100.0, 100.0, 100.0,
+                           100.0, 200.0, 100.0, 100.0, 100.0});
+    const BenchmarkExecution unstable_execution = run_benchmark(cfg, unstable);
+    assert(!unstable_execution.error);
+    assert(unstable_execution.results.measured.size() == 10);
+
+    cfg.min_runs = 12;
+    FakeExecutor minimum({100.0, 100.0, 100.0, 100.0, 100.0,
+                          100.0, 100.0, 100.0, 100.0, 100.0,
+                          100.0, 100.0, 100.0, 100.0});
+    const BenchmarkExecution minimum_execution = run_benchmark(cfg, minimum);
+    assert(!minimum_execution.error);
+    assert(minimum_execution.results.measured.size() == 14);
+
+    cfg.min_runs = 1;
+    cfg.target_time_ms = 1000;
+    FakeExecutor target_and_stability({100.0, 100.0, 100.0, 100.0, 100.0,
+                                       100.0, 100.0, 100.0, 100.0, 100.0});
+    const BenchmarkExecution target_execution = run_benchmark(cfg, target_and_stability);
+    assert(!target_execution.error);
+    assert(target_execution.results.measured.size() == 10);
+
+    cfg.target_time_ms = 0;
+    cfg.min_runs = 1;
+    cfg.max_runs = 4;
+    cfg.tolerance_ms = 0.0;
+    std::vector<double> increasing;
+    for (std::size_t i = 0; i < 510; ++i)
+        increasing.push_back(static_cast<double>(i + 1));
+    FakeExecutor capped(increasing);
+    const BenchmarkExecution capped_execution = run_benchmark(cfg, capped);
+    assert(!capped_execution.error);
+    assert(capped_execution.results.measured.size() == 4);
+
+    cfg.max_runs = 0;
+    FakeExecutor default_capped(std::move(increasing));
+    const BenchmarkExecution default_capped_execution = run_benchmark(cfg, default_capped);
+    assert(!default_capped_execution.error);
+    assert(default_capped_execution.results.measured.size() == 500);
+}
+
 } // namespace
 
 int main() {
     test_cli_parsing();
     test_statistics();
     test_adaptive_runs();
+    test_auto_stop_runs();
 }
