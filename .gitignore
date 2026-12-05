@@ -16,6 +16,7 @@ compile_commands.json
 *.dylib
 *.dll
 /benchrun
+/benchrun_unit_tests
 /report.json
 /report.csv
 

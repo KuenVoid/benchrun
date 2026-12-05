@@ -1,15 +1,15 @@
 # Architectural Rules
 
-- Keep process lifecycle logic in [runner.cpp](runner.cpp) and expose only the
-  execution boundary and result types through [runner.h](runner.h).
-- Keep CLI parsing and configuration validation behind [cli.h](cli.h);
+- Keep process lifecycle logic in [src/runner.cpp](src/runner.cpp) and expose
+  only the execution boundary and result types through [src/runner.h](src/runner.h).
+- Keep CLI parsing and configuration validation behind [src/cli.h](src/cli.h);
   do not make other modules depend on parser implementation details.
-- Keep statistical aggregation behind [stats.h](stats.h); it should consume
+- Keep statistical aggregation behind [src/stats.h](src/stats.h); it should consume
   run results and remain independent of process-launching and rendering code.
-- Keep terminal, JSON, and CSV rendering behind [reporter.h](reporter.h).
-  Split focused rendering helpers or modules if [reporter.cpp](reporter.cpp)
+- Keep terminal, JSON, and CSV rendering behind [src/reporter.h](src/reporter.h).
+  Split focused rendering helpers or modules if [src/reporter.cpp](src/reporter.cpp)
   grows substantially.
-- Keep [main.cpp](main.cpp) as the top-level orchestration layer: parse and
+- Keep [src/main.cpp](src/main.cpp) as the top-level orchestration layer: parse and
   validate configuration, execute the benchmark, aggregate results, render the
   report, and return the appropriate status.
 - Preserve the existing result model: command outcomes belong in

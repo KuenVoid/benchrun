@@ -176,13 +176,11 @@ descendants.
 
 Requires a C++20 compiler on Linux or macOS.
 
-### Method 1: CMake
+### Recommended: CMake
 
 ```bash
 cmake -S . -B build
 cmake --build build --parallel
-
-# Run focused unit tests and the end-to-end smoke suite
 ctest --test-dir build --output-on-failure
 ```
 
@@ -201,25 +199,20 @@ mkdir -p ~/.local/bin
 cp build/benchrun ~/.local/bin/benchrun
 ```
 
-### Method 2: Manual compiler command
+### Manual compiler build
 
-Use `g++`:
+If you prefer not to use CMake, compile the sources directly with `g++`:
 
 ```bash
 g++ -std=c++20 -Wall -Wextra -Wpedantic \
-  main.cpp cli.cpp runner.cpp stats.cpp reporter.cpp \
+  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
   -o benchrun
 ./benchrun --help
 tests/smoke.sh ./benchrun
 ```
 
-Or use `clang++`:
-
-```bash
-clang++ -std=c++20 -Wall -Wextra -Wpedantic \
-  main.cpp cli.cpp runner.cpp stats.cpp reporter.cpp \
-  -o benchrun
-```
+Use `clang++` in place of `g++` if preferred. CMake/CTest is required to build
+and run the unit-test target.
 
 Ensure `export PATH="$HOME/.local/bin:$PATH"` is in your `.bashrc` or `.zshrc`
 
@@ -242,13 +235,15 @@ the CLI flags, output formats, execution controls, failure outcomes, timeout
 cleanup, and JSON/CSV field structure:
 
 ```bash
-# Direct compiler build
+# Direct compiler build, if not already built above
 g++ -std=c++20 -Wall -Wextra -Wpedantic \
-  main.cpp cli.cpp runner.cpp stats.cpp reporter.cpp \
+  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
   -o benchrun
 tests/smoke.sh ./benchrun
 
-# CMake build
+# CMake build and full test suite
+cmake -S . -B build
+cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
@@ -258,18 +253,18 @@ custom-program template. Set `custom_program` to your executable and
 commented by default so contributors can run the generic suite without
 depending on a repository-specific test program.
 
-See [TODO.md](TODO.md) for the development roadmap
-
 ---
 
 ## Architecture
 
 ```
-├── cli.h / cli.cpp            # Declarative flag parser & help generator
-├── runner.h / runner.cpp      # POSIX fork/execvp/wait4, rusage, timeout & setrlimit
-├── stats.h / stats.cpp        # Min, max, mean, median & failure aggregation
-├── reporter.h / reporter.cpp  # Terminal table & JSON renderer
-└── main.cpp                   # Top-level orchestration pipeline
+├── src/
+│   ├── cli.h / cli.cpp            # Declarative flag parser & help generator
+│   ├── runner.h / runner.cpp      # POSIX process execution and resource controls
+│   ├── stats.h / stats.cpp        # Min, max, mean, median & failure aggregation
+│   ├── reporter.h / reporter.cpp  # Terminal table & JSON renderer
+│   └── main.cpp                   # Top-level orchestration pipeline
+└── tests/                         # Unit tests and shell smoke suite
 ```
 
 ---
@@ -364,10 +359,3 @@ For every metric, the table reports:
 
 The report uses median for even-sized samples as the average of the two middle
 values. One successful run has a standard deviation of `0`.
-
----
-
-## Contributing
-
-`benchrun` is an open-source learning and systems programming project, students and C++ enthusiasts are very welcome! Check out the [good first issues](https://github.com/KuenVoid/benchrun/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [ARCHITECTURE.md](ARCHITECTURE.md) to get started.
-
