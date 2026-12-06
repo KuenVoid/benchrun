@@ -4,179 +4,204 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://isocpp.org/)
 
-**Lightweight, zero-dependency C++20 CLI for multi-run timing, Peak RSS tracking, and resource-capped benchmarking on Linux and macOS.**
+benchrun is a lightweight C++20 command-line benchmark runner for Linux and
+macOS. It supports repeated executions, warmups, adaptive run counts,
+resource limits, execution environment controls, and terminal or
+machine-readable reports.
 
-`benchrun` bridges the gap between `/usr/bin/time` (single-run, OS-inconsistent flags) and `hyperfine` (multi-run timing without memory metrics or resource caps).
+## Quick start
+
+```bash
+# Run a command once
+benchrun ./my_program arg1 arg2
+
+# Run 10 measured times with 2 warmups
+benchrun -n 10 -w 2 ./my_sort 100000
+
+# Limit execution time and virtual memory
+benchrun -t 2000 -m 256 -- ./my_program
+```
+
+Use `--` before the benchmarked command when it has options that might be
+mistaken for benchrun options:
+
+```bash
+benchrun -n 5 -- ./my_app -n 100 -q
+```
+
+## Features
+
+- Multiple measured runs and warmups
+- Minimum, maximum, and target-time adaptive run counts
+- Optional stopping when timings stabilize
+- Wall time, user CPU time, system CPU time, and peak RSS statistics
+- Per-run timeout and virtual-address-space limits
+- Quiet mode and shell command execution
+- Working directory, environment, and stdin controls
+- Terminal, JSON, and CSV output
+- No runtime dependencies beyond a C++20 toolchain and POSIX APIs
 
 ## Demo
 
 ```bash
-$ benchrun -n 10 -w 2 -t 2000 -m 256 -- ./my_algo < input.txt
+benchrun -n 10 -w 2 -t 2000 -m 256 -- ./my_algo < input.txt
 ```
-Example output (`benchrun -w 5 -n 10 ./nlp`):
 
-<img width="592" height="135" alt="Screenshot 2026-11-25 at 2 21 42 PM" src="https://github.com/user-attachments/assets/6b0ada1d-1b6b-4493-b6f8-9edc3216256c" />
+Example output:
 
-## Why benchrun?
-
-| Feature | `/usr/bin/time` | `hyperfine` | `benchrun` |
-|---|---|---|---|
-| Multi-run stats + warmups | No | Yes | Yes |
-| Peak RSS tracking (Linux KB / macOS bytes normalized) | Yes (OS-dependent) | No | Yes |
-| Timeout (`-t`) & memory caps (`-m`) | No | No | Yes |
-| Execution env controls (`--cwd`, `--env`, `--stdin-file`) | No | Partial | Yes |
-| JSON / CSV export | No | Yes | Yes |
-| Zero external dependencies | Yes | No (Rust crates) | Yes (C++20 + POSIX) |
-
----
+<img width="592" height="135" alt="benchrun terminal summary" src="https://github.com/user-attachments/assets/6b0ada1d-1b6b-4493-b6f8-9edc3216256c" />
 
 ## Usage
 
-```bash
-# Single run
-benchrun ./my_program arg1 arg2
+### Basic benchmarking
 
-# 10 measured runs with 2 warmups, muting program stdout/stderr
+```bash
+# Mute output from the benchmarked program
 benchrun -n 10 -w 2 -q ./my_sort 100000
 
-# Run at least 5 times, stop after at least 2 seconds of measured wall time,
-# and never exceed 50 measured runs
+# Run verbose warmup and measured-run results
+benchrun --verbose -n 5 -- ./my_app
+```
+
+### Adaptive repetition
+
+Adaptive mode starts when `--min-runs`, `--max-runs`, `--target-time`,
+`--duration`, or `--auto-stop` is supplied. It cannot be combined with
+`-n`, `-r`, or `--runs`.
+
+```bash
+# Measure at least 5 times and stop after 2 seconds of measured wall time
 benchrun --min-runs 5 --target-time 2000 --max-runs 50 ./my_sort 100000
 
-# Stop once timings stabilize, with a 1 ms tolerance and a 500-run default cap
+# Stop when timings stabilize
 benchrun --auto-stop --tolerance 1 --stable-count 5 ./my_sort 100000
+```
 
-# Enforce a 2-second timeout and a 256 MB virtual-address-space limit
-benchrun -t 2000 -m 256 ./my_program
+Benchrun always performs warmups first; warmups do not count toward measured
+run totals or adaptive thresholds.
 
-# Run raw shell syntax (arguments are joined and passed to /bin/sh -c)
+- `--min-runs` sets the measured-run floor.
+- `--target-time` and `--duration` set an accumulated measured-wall-time goal.
+- `--max-runs` sets a hard measured-run cap.
+- `--auto-stop` compares timings with recent successful measurements and can
+  stop a benchmark when it stabilizes.
+
+`--auto-stop` uses a default hard cap of 500 measured runs. Supply
+`--max-runs` to replace that cap. When `--target-time` is also set, both the
+target-time and stability conditions must be met after the minimum-run floor.
+
+Stability compares each eligible run with the median of the five immediately
+preceding successful measured runs. The current run is excluded from its
+comparison window. The absolute difference must be within `--tolerance`
+(default: 100 ms) for `--stable-count` consecutive comparisons (default: 5).
+The first comparison therefore requires six successful runs. A failed or
+timed-out run clears the comparison window and resets the stable count.
+
+Without `--auto-stop`, adaptive mode stops once the minimum run count and
+target-time condition are met, or at `--max-runs` when that cap is reached.
+For example, `--min-runs 5 --max-runs 20` runs five times unless another
+condition intervenes.
+
+### Resource and execution controls
+
+```bash
+# Kill the child after 2 seconds
+benchrun -t 2000 -- ./my_program
+
+# Limit virtual address space to 256 MB
+benchrun -m 256 -- ./my_program
+
+# Run raw shell syntax
 benchrun --shell -- printf 'hello\n' '|' wc -c
+```
 
-# Use explicit '--' when the target program has colliding flags
-benchrun -n 5 -- ./my_app -n 100 -q
+Shell mode passes the command arguments as raw `/bin/sh -c` syntax. It does
+not quote or escape individual arguments, so quote the command as needed by
+your shell and use argv mode when arguments must remain literal.
 
-# Machine-readable output
+### Execution environment
+
+```bash
+# Set the working directory
+benchrun --cwd /tmp -- ./my_app
+
+# Set environment variables
+benchrun --env MODE=test --env REGION=local -- ./my_app
+
+# Start with a minimal environment
+benchrun --clear-env --env MODE=test -- ./my_app
+
+# Read stdin from a file
+benchrun --stdin-file fixture-input.txt -- ./my_app
+
+# Discard stdin
+benchrun --null-stdin -- ./my_app
+```
+
+`--stdin-file` and `--null-stdin` cannot be used together. These controls can
+also be combined:
+
+```bash
+benchrun --cwd /tmp --clear-env --env MODE=test \
+  --null-stdin -- ./my_app
+```
+
+Each measured run starts its own process group. Timeout cleanup includes
+descendants.
+
+### Machine-readable output
+
+```bash
 benchrun --json -n 5 -- ./my_app
 benchrun --runs-json -- ./my_app
 benchrun --csv -n 5 -- ./my_app
 ```
 
-Machine-readable modes write files in the directory where `benchrun` is
-invoked:
+Machine-readable modes write files in the directory where benchrun is invoked:
 
 - `--json` writes the aggregate report and per-run records to `report.json`.
-- `--runs-json` writes only the per-run JSON records to `report.json`.
-- `--csv` writes the measured-run records to `report.csv`.
+- `--runs-json` writes only schema-versioned per-run records to `report.json`.
+- `--csv` writes measured-run records to `report.csv`.
 
 Running `--json` or `--runs-json` replaces an existing `report.json`. Running
 `--csv` replaces an existing `report.csv`. These modes print a file-written
-confirmation rather than the machine-readable report itself.
+confirmation instead of the machine-readable report itself.
 
-### Execution environment
-```bash
-benchrun --cwd /tmp --env MODE=test --clear-env --null-stdin -- ./my_app
-```
-
-### CLI Options
+### CLI options
 
 | Flag | Default | Description |
 |---|---|---|
 | `-n, -r, --runs <int>` | `1` | Number of measured executions |
-| `-w, --warmup <int>` | `0` | Unmeasured warmup runs before timing |
+| `-w, --warmup <int>` | `0` | Unmeasured warmup executions |
 | `--min-runs <int>` | `1` | Minimum measured runs in adaptive mode |
 | `--max-runs <int>` | unlimited | Maximum measured runs in adaptive mode |
-| `--target-time <ms>` | `0` (off) | Accumulated measured wall time required to stop adaptive mode |
+| `--target-time <ms>` | `0` (off) | Required accumulated measured wall time |
 | `--duration <ms>` | `0` (off) | Alias for `--target-time` |
-| `--auto-stop` | `false` | Stop adaptive mode after measured timings stabilize |
-| `--tolerance <ms>` | `100` | Maximum absolute difference from the recent median considered stable; requires `--auto-stop` |
-| `--stable-count <runs>` | `5` | Consecutive within-tolerance comparisons required; requires `--auto-stop` |
-| `-q, --quiet` | `false` | Redirect child `stdout`/`stderr` to `/dev/null` |
-| `-s, --shell` | `false` | Execute command via `/bin/sh -c` (supports pipes/redirects) |
-| `-t, --timeout <ms>` | `0` (off) | Kill child with `SIGKILL` if execution exceeds limit |
-| `-m, --max-mem <MB>` | `0` (off) | Cap child virtual address space via `setrlimit(RLIMIT_AS)` |
-| `--json` | `false` | Write benchmark results to `report.json` |
-| `--verbose` | `false` | Print individual warmup and measured run results |
-| `--runs-json` | `false` | Write only schema-versioned per-run JSON records to `report.json` |
-| `--csv` | `false` | Write measured per-run records to `report.csv` |
+| `--auto-stop` | `false` | Stop when measured timings stabilize |
+| `--tolerance <ms>` | `100` | Maximum stable timing difference |
+| `--stable-count <runs>` | `5` | Consecutive comparisons required for stability |
+| `-q, --quiet` | `false` | Redirect child stdout and stderr to `/dev/null` |
+| `-s, --shell` | `false` | Execute the command through `/bin/sh -c` |
+| `-t, --timeout <ms>` | `0` (off) | Kill the child after the timeout |
+| `-m, --max-mem <MB>` | `0` (off) | Limit virtual address space with `RLIMIT_AS` |
+| `--json` | `false` | Write aggregate and per-run JSON results |
+| `--runs-json` | `false` | Write per-run JSON records |
+| `--csv` | `false` | Write measured per-run CSV records |
+| `--verbose` | `false` | Print individual warmup and measured-run results |
 | `--cwd <path>` | inherited | Set the child working directory |
-| `--env <KEY=VALUE>` | inherited | Set an environment variable (repeatable) |
-| `--clear-env` | `false` | Clear the inherited environment before applying `--env` |
+| `--env <KEY=VALUE>` | inherited | Set a child environment variable; repeatable |
+| `--clear-env` | `false` | Clear inherited environment variables |
 | `--stdin-file <path>` | inherited | Read child stdin from a file |
 | `--null-stdin` | `false` | Connect child stdin to `/dev/null` |
-| `-h, --help` | -- | Display usage information |
+| `-h, --help` | | Display usage information |
 
-Shell mode treats the command arguments as raw `/bin/sh` syntax; it does not
-quote or escape individual arguments. Use normal shell quoting when invoking
-`benchrun`, and use normal argv mode when arguments must be passed literally.
+Run `benchrun --help` for the version included with your build.
 
-### Adaptive repetition
+## Build and install
 
-Adaptive mode is enabled by `--min-runs`, `--max-runs`, `--target-time`,
-`--duration`, or `--auto-stop`. It cannot be combined with `-n`, `-r`, or
-`--runs`. Benchrun runs warmups as usual, then continues measured executions
-until:
+benchrun requires a C++20 compiler and CMake 3.20 or newer on Linux or macOS.
 
-1. the run count reaches `--min-runs` and accumulated measured wall time reaches
-   `--target-time` (if a target is set); or
-2. the run count reaches `--max-runs`, which stops execution immediately.
-
-#### Adaptive Stopping Rule
-
-Benchrun completes warmups first; they do not count toward the minimum or target
-time. It then measures runs one at a time, adding each run's wall time to the
-cumulative total. When `--target-time` is set, it stops once both the minimum
-run count and target time are met. If `--max-runs` is reached first, it stops
-there even if the target has not been met. The last run is never interrupted
-just to match the time target exactly.
-
-Without `--auto-stop`, adaptive behavior is unchanged: without
-`--target-time`, benchrun stops at the configured sample-count threshold;
-`--min-runs 5 --max-runs 20` stops after five runs, while `--max-runs 20`
-alone runs twenty times. The maximum is always a hard cap. Adaptive runs
-without `--auto-stop` remain uncapped unless `--max-runs` is supplied.
-`--min-runs` must not exceed `--max-runs` when both are set.
-
-With `--auto-stop`, benchrun also stops after `--stable-count` consecutive
-comparisons meet the timing tolerance. Each completed, successful measured
-wall time is compared with the median of the **five immediately preceding
-successful measured runs**; the current run is not part of its comparison
-window. The absolute difference must be no greater than `--tolerance` in
-milliseconds. A failed or timed-out run clears the comparison window and
-resets the consecutive stable count. Five prior successful measured runs are
-needed for the first comparison, so the first eligible comparison is on run
-six. The `--min-runs` floor always applies.
-
-Auto-stop defaults to a hard cap of 500 measured runs; an explicit
-`--max-runs` replaces that cap. If `--target-time` is also set, both the
-target-time condition and stability condition must be met (after `--min-runs`);
-the maximum remains a hard cap. `--tolerance` and `--stable-count` are only
-valid with `--auto-stop`. The lightweight window check occurs in the parent
-after a child has finished and does not add work to or extend the measured
-child interval. Terminal summaries and JSON output report the actual measured
-run count; `--runs-json` includes an explicit `measured_runs` count alongside
-the per-run records. The terminal summary also prints `Stablized time` after
-`Total time`, using the median of the latest five successful runs and the
-maximum absolute deviation from that median.
-
-The terminal summary and machine-readable status report the actual measured
-run count; JSON configuration includes `adaptive`, `min_runs`, `max_runs`, and
-`target_time_ms`. Existing fixed-run JSON and CSV fields remain unchanged.
-
-Each measured wall-clock value starts after `fork()` returns in the parent and
-ends when the child is reaped, so it includes child setup, process startup,
-command execution, wait scheduling, and reaping. The timeout uses a
-deadline-aware portable polling fallback. The child inherits the current
-working directory, environment, stdin, and non-quiet standard output/error;
-each run is placed in its own process group so timeout cleanup includes
-descendants.
-
----
-
-## Build & Install
-
-Requires a C++20 compiler on Linux or macOS.
-
-### Recommended: CMake
+### CMake
 
 ```bash
 cmake -S . -B build
@@ -184,7 +209,41 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-With sanitizers enabled:
+To install the executable into `~/.local/bin`:
+
+```bash
+mkdir -p ~/.local/bin
+cp build/benchrun ~/.local/bin/benchrun
+```
+
+Add the directory to `PATH` if necessary:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For persistent configuration, add that line to `~/.bashrc` or `~/.zshrc`.
+
+### Direct compiler build
+
+```bash
+g++ -std=c++20 -Wall -Wextra -Wpedantic \
+  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
+  -o benchrun
+
+./benchrun --help
+tests/smoke.sh ./benchrun
+```
+
+Clang is also supported:
+
+```bash
+clang++ -std=c++20 -Wall -Wextra -Wpedantic \
+  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
+  -o benchrun
+```
+
+### Sanitizer build
 
 ```bash
 cmake -S . -B build-sanitize -DBENCHRUN_ENABLE_SANITIZERS=ON
@@ -192,170 +251,74 @@ cmake --build build-sanitize --parallel
 ctest --test-dir build-sanitize --output-on-failure
 ```
 
-Install globally from the CMake build (no sudo required):
+## Testing
+
+The test suite includes C++ unit tests and a dependency-light shell smoke
+suite.
 
 ```bash
-mkdir -p ~/.local/bin
-cp build/benchrun ~/.local/bin/benchrun
-```
-
-### Manual compiler build
-
-If you prefer not to use CMake, compile the sources directly with `g++`:
-
-```bash
-g++ -std=c++20 -Wall -Wextra -Wpedantic \
-  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
-  -o benchrun
-./benchrun --help
-tests/smoke.sh ./benchrun
-```
-
-Use `clang++` in place of `g++` if preferred. CMake/CTest is required to build
-and run the unit-test target.
-
-Ensure `export PATH="$HOME/.local/bin:$PATH"` is in your `.bashrc` or `.zshrc`
-
-```
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-```
-
-after a CMake installation.
-To check whether it is installed globally, please run:
-```
-which benchrun # should print ~/.local/bin/benchrun
-```
-
-### Smoke tests and custom programs
-
-The default smoke suite is dependency-light and uses only the system shell,
-standard POSIX utilities, and the compiled `benchrun` executable. It exercises
-the CLI flags, output formats, execution controls, failure outcomes, timeout
-cleanup, and JSON/CSV field structure:
-
-```bash
-# Direct compiler build, if not already built above
-g++ -std=c++20 -Wall -Wextra -Wpedantic \
-  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
-  -o benchrun
-tests/smoke.sh ./benchrun
-
-# CMake build and full test suite
 cmake -S . -B build
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The final section of `tests/smoke.sh` contains an optional, commented
-custom-program template. Set `custom_program` to your executable and
-`custom_args` to its arguments, then uncomment the checks you need. It is
-commented by default so contributors can run the generic suite without
-depending on a repository-specific test program.
+The smoke suite exercises CLI flags, output formats, execution controls,
+failure outcomes, timeout cleanup, and JSON/CSV field structure. It uses the
+system shell and standard POSIX utilities.
 
----
+For a direct build, run:
+
+```bash
+tests/smoke.sh ./benchrun
+```
+
+## Statistics
+
+Timing statistics include successful measured runs only. Warmups and failed,
+signaled, or timed-out executions are excluded.
+
+| Metric | Meaning |
+|---|---|
+| Wall | Real elapsed time from before the child is waited on until it is reaped |
+| User | CPU time spent by the child in user mode |
+| Sys | CPU time spent by the child in kernel mode |
+| Peak RSS | Maximum resident memory used by the child |
+
+Wall time is measured from before the child is waited on until `wait4` reaps
+it. User and system CPU time come from `wait4` resource usage. Wall time can
+differ from `User + Sys` because it includes scheduler delays, I/O, locks, and
+other system activity.
+
+Peak RSS is read from `ru_maxrss` and normalized to bytes. Linux reports this
+value in kilobytes; macOS reports bytes.
+
+For each metric, benchrun reports:
+
+- **Mean**: arithmetic average
+- **Stddev**: sample standard deviation
+- **Median**: middle value, or the average of the two middle values for an
+  even-sized sample
+- **Min**: smallest value
+- **Max**: largest value
+
+A one-run sample has a standard deviation of `0`.
 
 ## Architecture
 
-```
-├── src/
-│   ├── cli.h / cli.cpp            # Declarative flag parser & help generator
-│   ├── runner.h / runner.cpp      # POSIX process execution and resource controls
-│   ├── stats.h / stats.cpp        # Min, max, mean, median & failure aggregation
-│   ├── reporter.h / reporter.cpp  # Terminal table & JSON renderer
-│   └── main.cpp                   # Top-level orchestration pipeline
-└── tests/                         # Unit tests and shell smoke suite
-```
+The implementation is divided into focused modules:
 
----
-
-## Execution Environment Controls
-
-Use these abstract controls to run the benchmark in a predictable environment
-without modifying the target program.
-
-### `--cwd <path>`
-
-Changes the working directory of the child process before it starts:
-
-```bash
-benchrun --cwd /tmp -- ./my_app
+```text
+src/
+├── cli.h / cli.cpp      # Command-line parsing and validation
+├── runner.h / runner.cpp # POSIX process execution and resource controls
+├── stats.h / stats.cpp   # Result aggregation and statistics
+├── reporter.h / reporter.cpp
+│                        # Terminal, JSON, and CSV reporting
+└── main.cpp             # Top-level benchmark orchestration
+tests/
+├── unit_tests.cpp       # C++ unit tests
+└── smoke.sh             # End-to-end CLI smoke suite
 ```
 
-Relative paths used by the benchmarked program are resolved from `/tmp`.
-
-### `--env <KEY=VALUE>`
-
-Adds or replaces an environment variable in the child process. Repeat the flag
-to set multiple variables:
-
-```bash
-benchrun --env MODE=test --env REGION=local -- ./my_app
-```
-
-Use `--clear-env` with `--env` when the benchmark should start without most
-inherited environment variables:
-
-```bash
-benchrun --clear-env --env MODE=test -- ./my_app
-```
-
-### `--stdin-file <path>`
-
-Connects the child process's standard input to a file:
-
-```bash
-benchrun --stdin-file fixture-input.txt -- ./my_app
-```
-
-The file is opened by the child process. It cannot be combined with
-`--null-stdin`.
-
-### `--null-stdin`
-
-Connects the child process's standard input to `/dev/null`:
-
-```bash
-benchrun --null-stdin -- ./my_app
-```
-
-Use this when the benchmarked program should not read interactive input or
-inherit terminal input. It cannot be combined with `--stdin-file`.
-
-These options can be combined. For example:
-
-```bash
-benchrun --cwd /tmp --clear-env --env MODE=test \
-  --null-stdin -- ./my_app
-```
-
----
-
-## Explanation of Statistics
-
-benchrun reports each timing metric from the successful measured runs. Warmup
-runs and failed, signaled, or timed-out executions are excluded from timing
-statistics.
-
-| Metric | Meaning | How it is measured |
-|---|---|---|
-| `Wall` | Real elapsed time, including process startup and waiting for the command to finish | Measured with `std::chrono::steady_clock` before waiting for the child and after `wait4` reaps it |
-| `User` | CPU time spent by the child process in user mode | Read from `ru_utime` returned by POSIX `wait4` and converted to milliseconds |
-| `Sys` | CPU time spent by the child process in kernel mode | Read from `ru_stime` returned by POSIX `wait4` and converted to milliseconds |
-| `Peak RSS` | Maximum resident memory used by the child process | Read from `ru_maxrss` returned by POSIX `wait4`, then normalized to bytes |
-
-Wall time and CPU time measure different kinds of time. `Wall` includes time
-spent waiting for the scheduler, I/O, locks, or other system activity. `User`
-and `Sys` count CPU execution time in user mode and kernel mode respectively.
-Consequently, wall time is not required to equal `User + Sys`.
-
-For every metric, the table reports:
-
-* **Mean**: the arithmetic average across successful runs.
-* **Stddev**: the sample standard deviation across successful runs.
-* **Median**: the middle value when the run values are sorted.
-* **Min**: the smallest value across successful runs.
-* **Max**: the largest value across successful runs.
-
-The report uses median for even-sized samples as the average of the two middle
-values. One successful run has a standard deviation of `0`.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and
+[CONTRIBUTING.md](CONTRIBUTING.md) for development guidance.
