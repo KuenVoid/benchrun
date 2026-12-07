@@ -27,12 +27,14 @@ struct Config {
     bool verbose = false;
     bool runs_json = false;
     bool csv_output = false;
+    bool time_com = false;
     bool clear_env = false;
     bool null_stdin = false;
     bool show_help = false;
     std::uint64_t timeout_ms = 0;
     std::size_t max_mem_mb = 0;
     std::string cwd;
+    std::string data_set;
     std::string stdin_file;
     std::vector<std::string> env;
     std::vector<std::string> command;

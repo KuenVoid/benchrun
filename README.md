@@ -38,6 +38,7 @@ benchrun -n 5 -- ./my_app -n 100 -q
 - Per-run timeout and virtual-address-space limits
 - Quiet mode and shell command execution
 - Working directory, environment, and stdin controls
+- File and directory datasets, including per-dataset time-complexity comparisons
 - Terminal, JSON, and CSV output
 - No runtime dependencies beyond a C++20 toolchain and POSIX APIs
 
@@ -101,6 +102,48 @@ Without `--auto-stop`, adaptive mode stops once the minimum run count and
 target-time condition are met, or at `--max-runs` when that cap is reached.
 For example, `--min-runs 5 --max-runs 20` runs five times unless another
 condition intervenes.
+
+### Dataset benchmarking and time-complexity CSV
+
+Use `--data-set <path>` to pass dataset paths to the benchmarked program as
+arguments after its existing arguments:
+
+```bash
+# Pass one input file as one additional argument
+benchrun --data-set ./inputs/small.txt -- ./my_sort
+
+# Pass every visible entry in the directory together on each invocation
+benchrun --data-set ./inputs -n 5 -- ./my_sort
+
+# Compare each dataset separately and write its timings to report.csv
+benchrun --data-set ./inputs --time-com --runs 3 -- ./my_sort
+```
+
+When `--data-set` names a file, that file is one dataset. When it names a
+directory, benchrun selects its immediate non-hidden entries, ordered by
+filename, and passes their paths together as arguments on each run. Entries
+whose names begin with `.` are excluded. Enumeration is not recursive; a
+visible subdirectory is itself passed as one entry. A directory with no
+visible entries is an error.
+
+`--time-com` requires `--data-set`. It runs the target separately for each
+selected dataset, appending one dataset path per invocation. A file path
+selects one dataset; a directory selects one dataset for each visible
+immediate entry. The CSV is written to `report.csv` in the directory where
+benchrun is invoked. It has one column per dataset, labeled with the dataset
+filename, and one row per measured round containing wall-clock milliseconds.
+Warmups are excluded. No terminal report or child output is printed in this
+mode. If adaptive settings stop at different run counts for different
+datasets, rows are aligned by run index and remaining cells are empty. The
+file is replaced on each run.
+
+`--runs`, warmups, and adaptive flags keep their existing meanings and are
+applied independently to each dataset in time-complexity mode. Fixed run
+counts cannot be combined with adaptive flags, as in ordinary benchmarks.
+Timeout, memory, working-directory, environment, stdin, and shell settings
+also continue to apply to every target invocation. `--time-com` cannot be
+combined with `--json`, `--runs-json`, `--csv`, or `--verbose`; it always
+writes its dataset-comparison CSV.
 
 ### Resource and execution controls
 
@@ -187,6 +230,8 @@ confirmation instead of the machine-readable report itself.
 | `--json` | `false` | Write aggregate and per-run JSON results |
 | `--runs-json` | `false` | Write per-run JSON records |
 | `--csv` | `false` | Write measured per-run CSV records |
+| `--data-set <path>` | | Pass one file or a directory's visible entries as target arguments |
+| `--time-com` | `false` | Run datasets separately and write comparison timings to `report.csv` |
 | `--verbose` | `false` | Print individual warmup and measured-run results |
 | `--cwd <path>` | inherited | Set the child working directory |
 | `--env <KEY=VALUE>` | inherited | Set a child environment variable; repeatable |
