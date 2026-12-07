@@ -116,7 +116,13 @@ void set_env(Config& cfg, std::string_view val, std::string_view flag_name) {
     cfg.env.emplace_back(val);
 }
 
-constexpr std::array<FlagSpec, 24> kFlags = {{
+void set_data_set(Config& cfg, std::string_view val, std::string_view flag_name) {
+    if (val.empty())
+        throw std::invalid_argument(std::string(flag_name) + " requires a non-empty path");
+    cfg.data_set = std::string(val);
+}
+
+constexpr std::array<FlagSpec, 26> kFlags = {{
     {"-r", "--runs", "<int>", "Number of benchmark runs (default: 1)", true, &set_runs},
     {"-n", "--runs", "<int>", "Alias for -r/--runs", true, &set_runs},
     {"", "--min-runs", "<int>", "Minimum measured runs in adaptive mode (default: 1)", true, &set_adaptive_min},
@@ -135,6 +141,8 @@ constexpr std::array<FlagSpec, 24> kFlags = {{
     {"", "--verbose", "", "Print individual warmup and measured runs", false, &set_flag<&Config::verbose>},
     {"", "--runs-json", "", "Write per-run JSON records to report.json", false, &set_flag<&Config::runs_json>},
     {"", "--csv", "", "Write measured per-run records to report.csv", false, &set_flag<&Config::csv_output>},
+    {"", "--data-set", "<path>", "Use a file or directory of benchmark input datasets", true, &set_data_set},
+    {"", "--time-com", "", "Benchmark each dataset separately and write CSV only", false, &set_flag<&Config::time_com>},
     {"", "--cwd", "<path>", "Set the child working directory", true, &set_string<&Config::cwd>},
     {"", "--env", "<KEY=VALUE>", "Set a child environment variable (repeatable)", true, &set_env},
     {"", "--clear-env", "", "Clear the inherited environment", false, &set_flag<&Config::clear_env>},
@@ -211,6 +219,12 @@ void validate_config(const Config& cfg) {
         throw std::invalid_argument("--min-runs must be <= --max-runs");
     if (!cfg.stdin_file.empty() && cfg.null_stdin)
         throw std::invalid_argument("--stdin-file and --null-stdin cannot be used together");
+    if (cfg.time_com && cfg.data_set.empty())
+        throw std::invalid_argument("--time-com requires --data-set <path>");
+    if (cfg.time_com && (cfg.json_output || cfg.runs_json || cfg.csv_output))
+        throw std::invalid_argument("--time-com cannot be combined with --json, --runs-json, or --csv");
+    if (cfg.time_com && cfg.verbose)
+        throw std::invalid_argument("--verbose cannot be used with --time-com");
 }
 
 void print_help(const char* prog_name) {

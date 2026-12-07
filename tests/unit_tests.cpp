@@ -26,6 +26,13 @@ void test_cli_parsing() {
     assert(cfg.json_output);
     assert((cfg.command == std::vector<std::string>{"/bin/echo", "hello"}));
 
+    const Config datasets = parse({"benchrun", "--data-set", "inputs", "--time-com",
+                                   "--runs", "3", "--", "/bin/echo"});
+    assert(datasets.data_set == "inputs");
+    assert(datasets.time_com);
+    assert(datasets.runs == 3);
+    validate_config(datasets);
+
     bool rejected = false;
     try {
         parse({"benchrun", "--unknown", "/bin/true"});
@@ -33,6 +40,26 @@ void test_cli_parsing() {
         rejected = true;
     }
     assert(rejected);
+
+    for (const auto& args : {
+             std::vector<std::string>{"benchrun", "--time-com", "--", "/bin/true"},
+             std::vector<std::string>{"benchrun", "--data-set", "inputs", "--time-com", "--json",
+                                      "--", "/bin/true"},
+             std::vector<std::string>{"benchrun", "--data-set", "inputs", "--time-com", "--csv",
+                                      "--", "/bin/true"},
+         }) {
+        rejected = false;
+        try {
+            std::vector<char*> argv;
+            argv.reserve(args.size());
+            for (const auto& arg : args)
+                argv.push_back(const_cast<char*>(arg.c_str()));
+            validate_config(parse_cli(static_cast<int>(argv.size()), argv.data()));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        assert(rejected);
+    }
 
     Config conflicting = parse({"benchrun", "--stdin-file", "input", "--null-stdin", "--", "/bin/true"});
     rejected = false;

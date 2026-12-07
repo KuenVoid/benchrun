@@ -11,6 +11,8 @@ trap 'rm -rf "$tmp_dir"' EXIT
 "$benchrun" --help >"$tmp_dir/help"
 grep -q "Usage:" "$tmp_dir/help"
 grep -q -- "--auto-stop" "$tmp_dir/help"
+grep -q -- "--data-set" "$tmp_dir/help"
+grep -q -- "--time-com" "$tmp_dir/help"
 
 "$benchrun" -h >"$tmp_dir/help-short"
 grep -q "Usage:" "$tmp_dir/help-short"
@@ -107,6 +109,76 @@ grep -q "Report written to report.csv" "$tmp_dir/csv-terminal"
 grep -q 'run_index,phase,outcome' "$tmp_dir/report.csv"
 grep -q 'measured,succeeded' "$tmp_dir/report.csv"
 
+mkdir "$tmp_dir/dataset inputs"
+printf 'alpha\n' >"$tmp_dir/dataset inputs/alpha.txt"
+printf 'zeta\n' >"$tmp_dir/dataset inputs/zeta.txt"
+mkdir "$tmp_dir/dataset inputs/nested"
+printf 'hidden\n' >"$tmp_dir/dataset inputs/.hidden"
+cat >"$tmp_dir/capture-datasets" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$#" >>"$BENCHRUN_COUNT_LOG"
+for dataset do
+    name=$(basename "$dataset")
+    printf '%s\n' "$name" >>"$BENCHRUN_DATASET_LOG"
+done
+printf 'target-output\n'
+EOF
+chmod +x "$tmp_dir/capture-datasets"
+
+BENCHRUN_COUNT_LOG="$tmp_dir/normal-counts" \
+BENCHRUN_DATASET_LOG="$tmp_dir/normal-datasets" \
+    "$benchrun" --data-set "$tmp_dir/dataset inputs" -- "$tmp_dir/capture-datasets" \
+    >"$tmp_dir/dataset-directory"
+test "$(cat "$tmp_dir/normal-counts")" = 3
+printf 'alpha.txt\nnested\nzeta.txt\n' >"$tmp_dir/expected-datasets"
+cmp "$tmp_dir/expected-datasets" "$tmp_dir/normal-datasets"
+grep -q "1/1 succeeded" "$tmp_dir/dataset-directory"
+
+BENCHRUN_COUNT_LOG="$tmp_dir/file-counts" \
+BENCHRUN_DATASET_LOG="$tmp_dir/file-datasets" \
+    "$benchrun" --data-set "$tmp_dir/dataset inputs/alpha.txt" -- "$tmp_dir/capture-datasets" \
+    >"$tmp_dir/dataset-file"
+test "$(cat "$tmp_dir/file-counts")" = 1
+test "$(cat "$tmp_dir/file-datasets")" = alpha.txt
+
+BENCHRUN_COUNT_LOG="$tmp_dir/shell-counts" \
+BENCHRUN_DATASET_LOG="$tmp_dir/shell-datasets" \
+    "$benchrun" --shell --data-set "$tmp_dir/dataset inputs/alpha.txt" \
+    -- "$tmp_dir/capture-datasets" >"$tmp_dir/dataset-shell"
+test "$(cat "$tmp_dir/shell-counts")" = 1
+test "$(cat "$tmp_dir/shell-datasets")" = alpha.txt
+
+(cd "$tmp_dir" && BENCHRUN_COUNT_LOG="$tmp_dir/time-com-counts" \
+    BENCHRUN_DATASET_LOG="$tmp_dir/time-com-datasets" \
+    "$benchrun" --data-set "$tmp_dir/dataset inputs" --time-com --runs 2 \
+        -- "$tmp_dir/capture-datasets") >"$tmp_dir/time-com-terminal"
+test ! -s "$tmp_dir/time-com-terminal"
+test "$(wc -l <"$tmp_dir/time-com-counts" | tr -d ' ')" = 6
+test "$(wc -l <"$tmp_dir/time-com-datasets" | tr -d ' ')" = 6
+printf 'alpha.txt\nalpha.txt\nnested\nnested\nzeta.txt\nzeta.txt\n' >"$tmp_dir/expected-time-com-datasets"
+cmp "$tmp_dir/expected-time-com-datasets" "$tmp_dir/time-com-datasets"
+printf 'alpha.txt,nested,zeta.txt\n' >"$tmp_dir/expected-time-com-header"
+head -n 1 "$tmp_dir/report.csv" >"$tmp_dir/time-com-header"
+cmp "$tmp_dir/expected-time-com-header" "$tmp_dir/time-com-header"
+test "$(wc -l <"$tmp_dir/report.csv" | tr -d ' ')" = 3
+if grep -q "target-output" "$tmp_dir/report.csv"; then
+    echo "time-com CSV contains target output" >&2
+    exit 1
+fi
+
+if "$benchrun" --time-com -- /bin/true >"$tmp_dir/time-com-missing-data-set" 2>&1; then
+    echo "--time-com without --data-set unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q -- "--time-com requires --data-set" "$tmp_dir/time-com-missing-data-set"
+
+if "$benchrun" --data-set "$tmp_dir/missing-dataset" -- /bin/true \
+    >"$tmp_dir/dataset-missing" 2>&1; then
+    echo "missing dataset path unexpectedly succeeded" >&2
+    exit 1
+fi
+grep -q -- "--data-set path" "$tmp_dir/dataset-missing"
+
 "$benchrun" --cwd "$tmp_dir" --env BENCHRUN_SMOKE=ok --clear-env --null-stdin -- \
     /bin/sh -c 'test "$BENCHRUN_SMOKE" = ok && test -d . && test ! -t 0' \
     >"$tmp_dir/controls"
@@ -135,12 +207,15 @@ if "$benchrun" -- /bin/sh -c 'kill -TERM $$' >"$tmp_dir/signal"; then
 fi
 grep -q "1 failed" "$tmp_dir/signal"
 
-if "$benchrun" -t 50 -- /bin/sh -c 'sleep 2 & wait' >"$tmp_dir/timeout"; then
+if "$benchrun" -t 50 -- /bin/sh -c \
+    '(/bin/sleep 0.25; printf survived >"$1") & wait' sh "$tmp_dir/timeout-descendant-marker" \
+    >"$tmp_dir/timeout"; then
     echo "timeout unexpectedly succeeded" >&2
     exit 1
 fi
 grep -q "1 timed out" "$tmp_dir/timeout"
-if pgrep -f '[s]leep 2' >/dev/null 2>&1; then
+sleep 0.3
+if test -e "$tmp_dir/timeout-descendant-marker"; then
     echo "timed-out descendant is still running" >&2
     exit 1
 fi

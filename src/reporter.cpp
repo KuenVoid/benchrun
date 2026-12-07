@@ -104,6 +104,22 @@ std::string json_escape(std::string_view value) {
     return oss.str();
 }
 
+void print_csv_field(std::ostream& out, std::string_view value) {
+    const bool quote = value.find_first_of(",\"\r\n") != std::string_view::npos;
+    if (!quote) {
+        out << value;
+        return;
+    }
+
+    out << '"';
+    for (char ch : value) {
+        if (ch == '"')
+            out << '"';
+        out << ch;
+    }
+    out << '"';
+}
+
 const char* outcome_name(RunOutcome outcome) {
     switch (outcome) {
     case RunOutcome::succeeded: return "succeeded";
@@ -348,6 +364,41 @@ bool print_report(const Config& cfg, const BenchmarkSummary& summary,
             return false;
         if (cfg.verbose)
             print_verbose(warmups, measured);
+    }
+    return true;
+}
+
+bool print_time_complexity_report(const std::vector<DatasetMeasurements>& datasets) {
+    std::ofstream out("report.csv");
+    if (!out) {
+        std::cerr << "benchrun: failed to write report.csv\n";
+        return false;
+    }
+
+    for (std::size_t i = 0; i < datasets.size(); ++i) {
+        if (i > 0)
+            out << ',';
+        print_csv_field(out, datasets[i].name);
+    }
+    out << '\n' << std::setprecision(17);
+
+    std::size_t max_runs = 0;
+    for (const DatasetMeasurements& dataset : datasets)
+        max_runs = std::max(max_runs, dataset.measured.size());
+    for (std::size_t run = 0; run < max_runs; ++run) {
+        for (std::size_t dataset = 0; dataset < datasets.size(); ++dataset) {
+            if (dataset > 0)
+                out << ',';
+            if (run < datasets[dataset].measured.size())
+                out << datasets[dataset].measured[run].wall_ms;
+        }
+        out << '\n';
+    }
+
+    out.close();
+    if (!out) {
+        std::cerr << "benchrun: failed to write report.csv\n";
+        return false;
     }
     return true;
 }
