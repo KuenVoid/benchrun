@@ -33,9 +33,21 @@ void test_cli_parsing() {
     assert(datasets.runs == 3);
     validate_config(datasets);
 
+    const Config interactive = parse({"benchrun", "--cli"});
+    assert(interactive.interactive_cli);
+    validate_config(interactive);
+
     bool rejected = false;
     try {
         parse({"benchrun", "--unknown", "/bin/true"});
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    assert(rejected);
+
+    rejected = false;
+    try {
+        parse({"benchrun", "--cli", "--runs", "2"});
     } catch (const std::invalid_argument&) {
         rejected = true;
     }

@@ -13,6 +13,19 @@ grep -q "Usage:" "$tmp_dir/help"
 grep -q -- "--auto-stop" "$tmp_dir/help"
 grep -q -- "--data-set" "$tmp_dir/help"
 grep -q -- "--time-com" "$tmp_dir/help"
+grep -q -- "--cli" "$tmp_dir/help"
+
+if "$benchrun" --cli --runs 2 >"$tmp_dir/cli-with-flags" 2>&1; then
+    echo "--cli unexpectedly accepted regular benchmark flags" >&2
+    exit 1
+fi
+grep -q -- "--cli cannot be combined" "$tmp_dir/cli-with-flags"
+
+if "$benchrun" --cli >"$tmp_dir/cli-without-tty" 2>&1; then
+    echo "--cli unexpectedly started without an interactive terminal" >&2
+    exit 1
+fi
+grep -q -- "--cli requires an interactive terminal" "$tmp_dir/cli-without-tty"
 
 "$benchrun" -h >"$tmp_dir/help-short"
 grep -q "Usage:" "$tmp_dir/help-short"
