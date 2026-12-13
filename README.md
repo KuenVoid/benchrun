@@ -54,6 +54,71 @@ Example output:
 
 ## Usage
 
+### Interactive terminal interface
+
+Start the full-screen interface without other options:
+
+```bash
+benchrun --cli
+```
+
+Use the arrow keys or `h`, `j`, `k`, and `l` to move through the fixed-width
+menu, then press Enter. Configure a program, datasets, run counts, adaptive
+mode, time-comparison mode, and output format there. The interface returns to
+the menu after each benchmark, so you can change the program and run again
+without restarting benchrun.
+
+Press `i` for the command prompt. Common commands include `program`,
+`runs`, `warmup`, `dataset`, `run`, `show`, `back`, and `quit`. Use
+`set <setting> <value>` for the full benchmark configuration:
+
+```text
+benchrun> program ./my_program --mode quick
+benchrun> runs 3
+benchrun> warmup 1
+benchrun> dataset ./inputs
+benchrun> set time-com on
+benchrun> run
+benchrun> program ./another_program
+benchrun> run
+```
+
+For a time-comparison CSV, set a dataset path, enable `time-com`, and run.
+This writes `report.csv`, one column per selected dataset. Warmups and child
+output are omitted, and the interactive session remains available after the
+report is written.
+
+Settings include all normal benchmark controls: `min-runs`, `max-runs`,
+`target-time`/`duration`, `auto-stop`, `tolerance`, `stable-count`, `timeout`,
+`max-mem`, `cwd`, repeatable `env`, `clear-env`, `stdin-file`, `null-stdin`,
+`quiet`, and `verbose`. `set output` accepts `terminal`, `json`, `runs-json`,
+or `csv`. Boolean settings accept `on` or `off`.
+
+Use `clear <setting>` to reset a single setting, for example `clear dataset`,
+`clear timeout`, or `clear output`. Setting names are the same names listed in
+`help`; `dataset`/`data-set` and `target-time`/`duration` are aliases.
+`clear env` removes configured environment assignments, while
+`clear clear-env` stops benchrun from clearing the inherited environment.
+`clear adaptive` resets the adaptive run controls together.
+`clear --all` resets the target program and every interactive setting to
+defaults. `show` displays the current configuration; `help` describes setting
+values and reset names.
+
+In the full-screen menu, press Backspace to reset the currently highlighted
+setting or category. For example, it clears the program, dataset, run count,
+warmups, time-com mode, adaptive settings, advanced settings, or output format
+depending on the selection. Press uppercase `R` to reset the program and all
+interactive settings at once. The Run and Exit menu items have nothing to
+reset.
+
+The program command is interpreted as shell syntax so commands with arguments
+can be entered as one value. Quote paths and shell arguments as needed.
+Adaptive settings and fixed `runs` are mutually exclusive, matching regular
+benchrun mode.
+
+The interface requires an interactive terminal. `--cli` is a standalone
+option and cannot be combined with regular benchmark flags or a target command.
+
 ### Basic benchmarking
 
 ```bash
@@ -232,6 +297,7 @@ confirmation instead of the machine-readable report itself.
 | `--csv` | `false` | Write measured per-run CSV records |
 | `--data-set <path>` | | Pass one file or a directory's visible entries as target arguments |
 | `--time-com` | `false` | Run datasets separately and write comparison timings to `report.csv` |
+| `--cli` | `false` | Open the standalone interactive terminal interface |
 | `--verbose` | `false` | Print individual warmup and measured-run results |
 | `--cwd <path>` | inherited | Set the child working directory |
 | `--env <KEY=VALUE>` | inherited | Set a child environment variable; repeatable |
@@ -247,6 +313,15 @@ Run `benchrun --help` for the version included with your build.
 benchrun requires a C++20 compiler and CMake 3.20 or newer on Linux or macOS.
 
 ### CMake
+
+Configure, build, and run all tests with this single paste-ready command:
+
+```bash
+cmake -S . -B build && cmake --build build --parallel && ctest --test-dir build --output-on-failure
+```
+
+The `&&` operators ensure each step starts only if the previous one succeeds.
+For the individual steps:
 
 ```bash
 cmake -S . -B build
@@ -273,7 +348,10 @@ For persistent configuration, add that line to `~/.bashrc` or `~/.zshrc`.
 
 ```bash
 g++ -std=c++20 -Wall -Wextra -Wpedantic \
-  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
+  -Isrc/cli -Isrc/benchmark -Isrc/reporting \
+  src/app/main.cpp src/cli/cli.cpp src/cli/interactive_cli.cpp \
+  src/benchmark/datasets.cpp src/benchmark/runner.cpp \
+  src/benchmark/stats.cpp src/reporting/reporter.cpp \
   -o benchrun
 
 ./benchrun --help
@@ -284,7 +362,10 @@ Clang is also supported:
 
 ```bash
 clang++ -std=c++20 -Wall -Wextra -Wpedantic \
-  src/main.cpp src/cli.cpp src/runner.cpp src/stats.cpp src/reporter.cpp \
+  -Isrc/cli -Isrc/benchmark -Isrc/reporting \
+  src/app/main.cpp src/cli/cli.cpp src/cli/interactive_cli.cpp \
+  src/benchmark/datasets.cpp src/benchmark/runner.cpp \
+  src/benchmark/stats.cpp src/reporting/reporter.cpp \
   -o benchrun
 ```
 
@@ -354,12 +435,17 @@ The implementation is divided into focused modules:
 
 ```text
 src/
-├── cli.h / cli.cpp      # Command-line parsing and validation
-├── runner.h / runner.cpp # POSIX process execution and resource controls
-├── stats.h / stats.cpp   # Result aggregation and statistics
-├── reporter.h / reporter.cpp
-│                        # Terminal, JSON, and CSV reporting
-└── main.cpp             # Top-level benchmark orchestration
+├── app/
+│   └── main.cpp                 # Process entry point and orchestration
+├── cli/
+│   ├── cli.h / cli.cpp          # Option parsing and validation
+│   └── interactive_cli.h / .cpp # Persistent interactive interface
+├── benchmark/
+│   ├── datasets.h / .cpp        # Dataset path resolution
+│   ├── runner.h / .cpp          # Process execution and resource controls
+│   └── stats.h / .cpp           # Result aggregation
+└── reporting/
+    └── reporter.h / .cpp        # Terminal, JSON, and CSV output
 tests/
 ├── unit_tests.cpp       # C++ unit tests
 └── smoke.sh             # End-to-end CLI smoke suite

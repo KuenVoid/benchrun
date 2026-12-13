@@ -122,7 +122,7 @@ void set_data_set(Config& cfg, std::string_view val, std::string_view flag_name)
     cfg.data_set = std::string(val);
 }
 
-constexpr std::array<FlagSpec, 26> kFlags = {{
+constexpr std::array<FlagSpec, 27> kFlags = {{
     {"-r", "--runs", "<int>", "Number of benchmark runs (default: 1)", true, &set_runs},
     {"-n", "--runs", "<int>", "Alias for -r/--runs", true, &set_runs},
     {"", "--min-runs", "<int>", "Minimum measured runs in adaptive mode (default: 1)", true, &set_adaptive_min},
@@ -143,6 +143,7 @@ constexpr std::array<FlagSpec, 26> kFlags = {{
     {"", "--csv", "", "Write measured per-run records to report.csv", false, &set_flag<&Config::csv_output>},
     {"", "--data-set", "<path>", "Use a file or directory of benchmark input datasets", true, &set_data_set},
     {"", "--time-com", "", "Benchmark each dataset separately and write CSV only", false, &set_flag<&Config::time_com>},
+    {"", "--cli", "", "Open the interactive benchmark interface", false, &set_flag<&Config::interactive_cli>},
     {"", "--cwd", "<path>", "Set the child working directory", true, &set_string<&Config::cwd>},
     {"", "--env", "<KEY=VALUE>", "Set a child environment variable (repeatable)", true, &set_env},
     {"", "--clear-env", "", "Clear the inherited environment", false, &set_flag<&Config::clear_env>},
@@ -179,6 +180,11 @@ Config parse_cli(int argc, char** argv) {
                 val = argv[++i];
             }
             spec->apply(result, val, arg);
+            if (result.interactive_cli) {
+                if (argc != 2 || i != 1)
+                    throw std::invalid_argument("--cli cannot be combined with other options or commands");
+                return result;
+            }
             continue;
         }
 
@@ -201,6 +207,8 @@ Config parse_cli(int argc, char** argv) {
 }
 
 void validate_config(const Config& cfg) {
+    if (cfg.interactive_cli)
+        return;
     if (cfg.show_help)
         return;
     if (cfg.command.empty())

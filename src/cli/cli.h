@@ -28,6 +28,7 @@ struct Config {
     bool runs_json = false;
     bool csv_output = false;
     bool time_com = false;
+    bool interactive_cli = false;
     bool clear_env = false;
     bool null_stdin = false;
     bool show_help = false;
