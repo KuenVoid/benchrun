@@ -92,10 +92,24 @@ Settings include all normal benchmark controls: `min-runs`, `max-runs`,
 `target-time`/`duration`, `auto-stop`, `tolerance`, `stable-count`, `timeout`,
 `max-mem`, `cwd`, repeatable `env`, `clear-env`, `stdin-file`, `null-stdin`,
 `quiet`, and `verbose`. `set output` accepts `terminal`, `json`, `runs-json`,
-or `csv`. Boolean settings accept `on` or `off`; use `clear` to unset dataset,
-working-directory, or stdin-file paths, and `set env-clear` to remove entered
-environment assignments. The `show` and `help` commands list current values
-and available settings.
+or `csv`. Boolean settings accept `on` or `off`.
+
+Use `clear <setting>` to reset a single setting, for example `clear dataset`,
+`clear timeout`, or `clear output`. Setting names are the same names listed in
+`help`; `dataset`/`data-set` and `target-time`/`duration` are aliases.
+`clear env` removes configured environment assignments, while
+`clear clear-env` stops benchrun from clearing the inherited environment.
+`clear adaptive` resets the adaptive run controls together.
+`clear --all` resets the target program and every interactive setting to
+defaults. `show` displays the current configuration; `help` describes setting
+values and reset names.
+
+In the full-screen menu, press Backspace to reset the currently highlighted
+setting or category. For example, it clears the program, dataset, run count,
+warmups, time-com mode, adaptive settings, advanced settings, or output format
+depending on the selection. Press uppercase `R` to reset the program and all
+interactive settings at once. The Run and Exit menu items have nothing to
+reset.
 
 The program command is interpreted as shell syntax so commands with arguments
 can be entered as one value. Quote paths and shell arguments as needed.
@@ -299,6 +313,15 @@ Run `benchrun --help` for the version included with your build.
 benchrun requires a C++20 compiler and CMake 3.20 or newer on Linux or macOS.
 
 ### CMake
+
+Configure, build, and run all tests with this single paste-ready command:
+
+```bash
+cmake -S . -B build && cmake --build build --parallel && ctest --test-dir build --output-on-failure
+```
+
+The `&&` operators ensure each step starts only if the previous one succeeds.
+For the individual steps:
 
 ```bash
 cmake -S . -B build

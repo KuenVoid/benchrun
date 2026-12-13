@@ -94,7 +94,8 @@ public:
             }
             std::cout << '\n';
         }
-        std::cout << "\nArrows or h/j/k/l: move    Enter: select    i: command prompt    q: quit\n";
+        std::cout << "\nArrows or h/j/k/l: move    Enter: select"
+                  << "    Backspace: reset choice    R: reset all    i: prompt    q: quit\n";
         if (!session.status.empty())
             std::cout << session.status << '\n';
         std::cout << std::flush;
@@ -383,6 +384,105 @@ bool set_option(Session& session, std::string_view name, std::string_view value,
     return true;
 }
 
+void clear_adaptive_if_unused(Config& cfg) {
+    if (!cfg.auto_stop && !cfg.min_runs_explicit &&
+        !cfg.max_runs_explicit && cfg.target_time_ms == 0) {
+        cfg.adaptive = false;
+        cfg.min_runs = 1;
+        cfg.max_runs = 0;
+        cfg.tolerance_ms = 100.0;
+        cfg.stable_count = 5;
+        cfg.tolerance_explicit = false;
+        cfg.stable_count_explicit = false;
+    }
+}
+
+bool clear_option(Session& session, std::string_view name, std::string& error) {
+    Config& cfg = session.config;
+    if (name == "program") {
+        session.program.clear();
+    } else if (name == "dataset" || name == "data-set") {
+        cfg.data_set.clear();
+    } else if (name == "runs") {
+        cfg.runs = 1;
+        cfg.runs_explicit = false;
+    } else if (name == "warmup") {
+        cfg.warmup = 0;
+    } else if (name == "min-runs") {
+        cfg.min_runs = 1;
+        cfg.min_runs_explicit = false;
+        clear_adaptive_if_unused(cfg);
+    } else if (name == "max-runs") {
+        cfg.max_runs_explicit = false;
+        cfg.max_runs = cfg.auto_stop ? 500 : 0;
+        clear_adaptive_if_unused(cfg);
+    } else if (name == "target-time" || name == "duration") {
+        cfg.target_time_ms = 0;
+        clear_adaptive_if_unused(cfg);
+    } else if (name == "adaptive") {
+        cfg.adaptive = false;
+        cfg.auto_stop = false;
+        cfg.min_runs = 1;
+        cfg.min_runs_explicit = false;
+        cfg.max_runs = 0;
+        cfg.max_runs_explicit = false;
+        cfg.target_time_ms = 0;
+        cfg.tolerance_ms = 100.0;
+        cfg.stable_count = 5;
+        cfg.tolerance_explicit = false;
+        cfg.stable_count_explicit = false;
+    } else if (name == "auto-stop") {
+        cfg.auto_stop = false;
+        cfg.tolerance_ms = 100.0;
+        cfg.stable_count = 5;
+        cfg.tolerance_explicit = false;
+        cfg.stable_count_explicit = false;
+        if (!cfg.max_runs_explicit)
+            cfg.max_runs = 0;
+        clear_adaptive_if_unused(cfg);
+    } else if (name == "tolerance") {
+        cfg.tolerance_ms = 100.0;
+        cfg.tolerance_explicit = false;
+    } else if (name == "stable-count") {
+        cfg.stable_count = 5;
+        cfg.stable_count_explicit = false;
+    } else if (name == "time-com") {
+        cfg.time_com = false;
+    } else if (name == "timeout") {
+        cfg.timeout_ms = 0;
+    } else if (name == "max-mem") {
+        cfg.max_mem_mb = 0;
+    } else if (name == "cwd") {
+        cfg.cwd.clear();
+    } else if (name == "stdin-file") {
+        cfg.stdin_file.clear();
+        cfg.null_stdin = false;
+    } else if (name == "null-stdin") {
+        cfg.null_stdin = false;
+    } else if (name == "env" || name == "env-clear") {
+        cfg.env.clear();
+    } else if (name == "clear-env") {
+        cfg.clear_env = false;
+    } else if (name == "quiet") {
+        cfg.quiet = false;
+    } else if (name == "verbose") {
+        cfg.verbose = false;
+    } else if (name == "output") {
+        set_output(cfg, "terminal");
+    } else if (name == "shell") {
+        error = "Shell parsing is always enabled in interactive mode.";
+        return false;
+    } else {
+        error = "Unknown setting: " + std::string(name);
+        return false;
+    }
+    return true;
+}
+
+void clear_all(Session& session) {
+    session = Session{};
+}
+
 std::string shell_quote(std::string_view value) {
     std::string quoted = "'";
     for (char ch : value) {
@@ -484,23 +584,48 @@ void show_settings(const Session& session) {
 }
 
 void print_prompt_help() {
-    std::cout << "Commands:\n"
-              << "  program <command>       Set or change the program command\n"
-              << "  set <name> <value>      Change a setting (see names below)\n"
-              << "  runs <count>            Set measured run count\n"
-              << "  warmup <count>          Set warmup count\n"
-              << "  dataset <path|clear>    Set or clear a dataset file/directory\n"
-              << "  env <KEY=VALUE>         Add an environment entry (repeatable)\n"
-              << "  run                     Start a benchmark\n"
-              << "  show                    Show current settings\n"
-              << "  back                    Return to the full-screen menu\n"
-              << "  quit                    Exit benchrun\n\n"
-              << "Settings: program, dataset, runs, warmup, min-runs, max-runs,\n"
-              << "target-time, duration, adaptive, auto-stop, tolerance, stable-count,\n"
-              << "time-com, timeout, max-mem, cwd, env, env-clear, clear-env,\n"
-              << "stdin-file, null-stdin, quiet, verbose, output.\n"
-              << "Booleans accept on/off. Output accepts terminal/json/runs-json/csv.\n"
-              << "The program command is interpreted as shell syntax.";
+    std::cout
+        << "BENCHRUN INTERACTIVE COMMANDS\n"
+        << "  help                         Show this help\n"
+        << "  show                         Show current configuration\n"
+        << "  run                          Run the configured benchmark\n"
+        << "  back                         Return to the full-screen menu\n"
+        << "  quit                         Exit the interactive session\n\n"
+        << "PROGRAM AND DATASETS\n"
+        << "  program <command>            Set target command (shell syntax)\n"
+        << "  dataset <path>               Set dataset file or directory\n"
+        << "  env <KEY=VALUE>              Add/replace a child environment value\n\n"
+        << "RUN COUNTS\n"
+        << "  runs <count>                 Fixed measured runs (default: 1)\n"
+        << "  warmup <count>               Warmups (default: 0)\n"
+        << "  set adaptive on|off          Enable/disable adaptive run controls\n"
+        << "  set min-runs <count>         Adaptive minimum (default: 1)\n"
+        << "  set max-runs <count|unlimited>\n"
+        << "                               Adaptive cap; auto-stop defaults to 500\n"
+        << "  set target-time <ms>         Adaptive accumulated-time target\n"
+        << "  set auto-stop on|off         Stop after stable timings\n"
+        << "  set tolerance <ms>           Stability tolerance (default: 100)\n"
+        << "  set stable-count <count>     Stable comparisons (default: 5)\n\n"
+        << "EXECUTION AND OUTPUT\n"
+        << "  set timeout <ms>             Per-run timeout (0 disables)\n"
+        << "  set max-mem <MB>             Address-space limit (0 disables)\n"
+        << "  set cwd <path>               Child working directory\n"
+        << "  set clear-env on|off         Clear inherited environment\n"
+        << "  set stdin-file <path>        Read child stdin from a file\n"
+        << "  set null-stdin on|off        Connect child stdin to /dev/null\n"
+        << "  set quiet on|off             Suppress child output\n"
+        << "  set verbose on|off           Print individual run records\n"
+        << "  set output terminal|json|runs-json|csv\n"
+        << "                               Select the report format\n"
+        << "  set time-com on|off          Compare each dataset; writes report.csv\n"
+        << "  set env-clear on             Clear configured child environment entries\n\n"
+        << "CLEARING SETTINGS\n"
+        << "  clear <setting>              Reset one setting to its default\n"
+        << "  clear --all                  Reset program and all settings\n"
+        << "  clear env                    Remove configured environment entries\n"
+        << "  clear adaptive               Reset adaptive options as a group\n\n"
+        << "Booleans accept on/off, true/false, yes/no, or 1/0. "
+        << "Use 'help' for this reference.";
 }
 
 void command_prompt(Session& session, bool& quit) {
@@ -529,6 +654,24 @@ void command_prompt(Session& session, bool& quit) {
             show_settings(session);
         } else if (command == "run") {
             run_benchmark(session);
+        } else if (command == "clear") {
+            std::istringstream clear_args(argument);
+            std::string setting;
+            clear_args >> setting;
+            std::string extra;
+            clear_args >> extra;
+            if (setting == "--all" && extra.empty()) {
+                clear_all(session);
+                std::cout << "Program and all settings reset to defaults.\n";
+            } else if (setting.empty() || !extra.empty()) {
+                std::cerr << "Usage: clear <setting> | clear --all\n";
+            } else {
+                std::string error;
+                if (!clear_option(session, setting, error))
+                    std::cerr << error << '\n';
+                else
+                    std::cout << "Cleared " << setting << ".\n";
+            }
         } else if (command == "program" || command == "dataset" ||
                    command == "runs" || command == "warmup" || command == "env") {
             const std::string name = command == "program" ? "program" :
@@ -598,6 +741,46 @@ void cycle_output(Session& session) {
     session.status = "Output format: " + next;
 }
 
+void reset_advanced_settings(Session& session) {
+    constexpr std::string_view settings[] = {
+        "adaptive", "auto-stop", "tolerance", "stable-count", "time-com",
+        "timeout", "max-mem", "cwd", "env", "clear-env", "stdin-file",
+        "null-stdin", "quiet", "verbose", "output",
+    };
+    std::string error;
+    for (const std::string_view setting : settings) {
+        if (!clear_option(session, setting, error)) {
+            session.status = error;
+            return;
+        }
+    }
+}
+
+void reset_selected_choice(Session& session, int selected) {
+    if (selected == 6) {
+        reset_advanced_settings(session);
+        if (session.status.empty())
+            session.status = "Advanced settings reset to defaults.";
+        return;
+    }
+
+    constexpr std::string_view setting_by_choice[] = {
+        "program", "dataset", "runs", "warmup",
+        "time-com", "adaptive", "", "output",
+    };
+    if (selected >= 0 &&
+        selected < static_cast<int>(std::size(setting_by_choice)) &&
+        !setting_by_choice[selected].empty()) {
+        std::string error;
+        if (clear_option(session, setting_by_choice[selected], error))
+            session.status = "Reset " + std::string(setting_by_choice[selected]) + ".";
+        else
+            session.status = error;
+    } else {
+        session.status = "The selected item has no resettable setting.";
+    }
+}
+
 void pause_for_enter() {
     std::cout << "\nPress Enter to return..." << std::flush;
     std::string unused;
@@ -628,6 +811,11 @@ int run_interactive_cli() {
         session.status.clear();
         if (key == 'q') {
             quit = true;
+        } else if (key == 'R') {
+            clear_all(session);
+            session.status = "Program and all settings reset to defaults.";
+        } else if (key == '\b' || key == 127) {
+            reset_selected_choice(session, selected);
         } else if (key == 'i') {
             screen.leave();
             command_prompt(session, quit);
